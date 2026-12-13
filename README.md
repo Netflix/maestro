@@ -49,6 +49,26 @@ You can read more details about it in our series of blog posts
 ## Delete the sample workflow and its data
 - `curl --header "user: tester" -X DELETE 'http://127.0.0.1:8080/api/v3/workflows/sample-dag-test-1'`
 
+## Try more sample workflows
+
+| Workflow | What to look for |
+| --- | --- |
+| [Conditional branch](maestro-server/src/test/resources/samples/sample-conditional-wf.json) | `job.3` selects a successor using the sign of `param2`. The default value sends it to `job.6`. |
+| [Foreach](maestro-server/src/test/resources/samples/sample-foreach-wf.json) | `foreach-job` runs the same steps for each date in the `loop_params` range. |
+| [Subworkflow](maestro-server/src/test/resources/samples/sample-subworkflow-wf.json) | Steps call [`sample-dag-test-3`](maestro-server/src/test/resources/samples/sample-dag-test-3.json) with different synchronization options. Register the child workflow before the parent. |
+
+With Maestro running, register and start an example from the repository root:
+
+```bash
+samples=maestro-server/src/test/resources/samples
+workflow=sample-conditional-wf
+curl --fail-with-body -H 'user: tester' -H 'Content-Type: application/json' \
+  --data-binary "@$samples/$workflow.json" http://127.0.0.1:8080/api/v3/workflows &&
+curl --fail-with-body -H 'user: tester' -H 'Content-Type: application/json' \
+  --data-binary '{"initiator":{"type":"manual"}}' \
+  "http://127.0.0.1:8080/api/v3/workflows/$workflow/versions/latest/actions/start"
+```
+
 ## Register a sample job template and run a workflow that uses it as a template step
 - `curl --header "user: tester" -X POST 'http://127.0.0.1:8080/api/v3/job-templates' -H "Content-Type: application/json" -d @maestro-common/src/testFixtures/resources/fixtures/api/sample-job-template-positions-create-request.json`
 - `curl --header "user: tester" -X POST 'http://127.0.0.1:8080/api/v3/workflows' -H "Content-Type: application/json" -d @maestro-server/src/test/resources/samples/sample-template-wf.json`
