@@ -118,6 +118,15 @@ public class User {
     }
   }
 
+  /**
+   * Get the extra info as a suffix to append at the end of a message.
+   *
+   * @return the suffix, or an empty string if there is no extra info
+   */
+  public String extraInfoSuffix() {
+    return extraInfo == null || extraInfo.isEmpty() ? "" : " with user info: " + extraInfo;
+  }
+
   @Override
   public String toString() {
     return name;

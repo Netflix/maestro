@@ -22,6 +22,10 @@ import com.netflix.maestro.models.definition.User;
 import com.netflix.maestro.models.instance.RunPolicy;
 import com.netflix.maestro.models.instance.StepInstance;
 import com.netflix.maestro.models.parameter.ParamDefinition;
+import com.netflix.maestro.models.timeline.TimelineLogEvent;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -162,5 +166,47 @@ public class StepActionTest extends MaestroBaseTest {
     String ser2 = MAPPER.writeValueAsString(actual);
     assertEquals(expected, actual);
     assertEquals(ser1, ser2);
+  }
+
+  @Test
+  public void testToTimelineEventWithoutExtraInfo() {
+    StepAction.StepActionBuilder builder =
+        StepAction.builder().action(Actions.StepInstanceAction.STOP).user(User.create("user1"));
+    assertEquals(
+        "User [user1] take action [STOP] on the step",
+        ((TimelineLogEvent) builder.build().toTimelineEvent()).getMessage());
+    assertEquals(
+        "User [user1] take action [STOP] on the step due to reason: [manual step instance API call]",
+        ((TimelineLogEvent)
+                builder.reason("manual step instance API call").build().toTimelineEvent())
+            .getMessage());
+    assertEquals(
+        "User [user1] take action [STOP] on the step due to reason: [manual step instance API call]",
+        ((TimelineLogEvent)
+                builder
+                    .user(User.builder().name("user1").extraInfo(Collections.emptyMap()).build())
+                    .build()
+                    .toTimelineEvent())
+            .getMessage());
+  }
+
+  @Test
+  public void testToTimelineEventWithExtraInfo() {
+    Map<String, Object> extraInfo = new LinkedHashMap<>();
+    extraInfo.put("key1", "value1");
+    extraInfo.put("key2", "value2");
+    StepAction.StepActionBuilder builder =
+        StepAction.builder()
+            .action(Actions.StepInstanceAction.STOP)
+            .user(User.builder().name("user1").extraInfo(extraInfo).build());
+    assertEquals(
+        "User [user1] take action [STOP] on the step with user info: {key1=value1, key2=value2}",
+        ((TimelineLogEvent) builder.build().toTimelineEvent()).getMessage());
+    assertEquals(
+        "User [user1] take action [STOP] on the step due to reason: [manual step instance API call]"
+            + " with user info: {key1=value1, key2=value2}",
+        ((TimelineLogEvent)
+                builder.reason("manual step instance API call").build().toTimelineEvent())
+            .getMessage());
   }
 }

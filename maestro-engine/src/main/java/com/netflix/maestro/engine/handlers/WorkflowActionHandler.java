@@ -476,8 +476,8 @@ public class WorkflowActionHandler {
       String workflowId, Actions.WorkflowInstanceAction action, User caller) {
     String reason =
         String.format(
-            "All workflow instances of workflow id [%s] are terminated to status [%s] by the caller [%s]",
-            workflowId, action.getStatus(), caller.getName());
+            "All workflow instances of workflow id [%s] are terminated to status [%s] by the caller [%s]%s",
+            workflowId, action.getStatus(), caller.getName(), caller.extraInfoSuffix());
     int stopped = Constants.TERMINATE_BATCH_LIMIT;
     int stoppedQueued = 0;
     while (stopped == Constants.TERMINATE_BATCH_LIMIT) {

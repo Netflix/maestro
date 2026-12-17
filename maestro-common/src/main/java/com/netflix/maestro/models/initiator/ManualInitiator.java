@@ -41,8 +41,8 @@ public class ManualInitiator implements Initiator {
   @Override
   public TimelineEvent getTimelineEvent() {
     return TimelineLogEvent.info(
-        "Manually run a new workflow instance by a user [%s]",
-        user == null ? "unknown" : user.getName());
+        "Manually run a new workflow instance by a user [%s]%s",
+        user == null ? "unknown" : user.getName(), user == null ? "" : user.extraInfoSuffix());
   }
 
   @Override

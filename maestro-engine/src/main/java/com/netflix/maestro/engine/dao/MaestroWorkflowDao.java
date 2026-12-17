@@ -622,8 +622,8 @@ public class MaestroWorkflowDao extends AbstractDatabaseDao {
     TimelineEvent info =
         TimelineLogEvent.info(
             "The workflow is deleted by [%s]. "
-                + "All associated workflow data (e.g. versions and instances) will be deleted shortly.",
-            author.getName());
+                + "All associated workflow data (e.g. versions and instances) will be deleted shortly.%s",
+            author.getName(), author.extraInfoSuffix());
 
     MessageDto[] message = new MessageDto[1];
     final String infoString = toJson(info);
@@ -1154,13 +1154,13 @@ public class MaestroWorkflowDao extends AbstractDatabaseDao {
                       if (versionId == Constants.INACTIVE_VERSION_ID) {
                         timeline =
                             String.format(
-                                "Caller [%s] do nothing as there is no active workflow version for [%s]",
-                                caller.getName(), workflowId);
+                                "Caller [%s] do nothing as there is no active workflow version for [%s]%s",
+                                caller.getName(), workflowId, caller.extraInfoSuffix());
                       } else {
                         timeline =
                             String.format(
-                                "Caller [%s] deactivated workflow [%s], whose last active version is [%s]",
-                                caller.getName(), workflowId, versionId);
+                                "Caller [%s] deactivated workflow [%s], whose last active version is [%s]%s",
+                                caller.getName(), workflowId, versionId, caller.extraInfoSuffix());
                       }
                       MaestroJobEvent jobEvent =
                           logToTimeline(conn, workflowId, null, versionId, caller, timeline);
@@ -1213,18 +1213,20 @@ public class MaestroWorkflowDao extends AbstractDatabaseDao {
                       if (activatedResult.withWorkflow()) {
                         timeline =
                             String.format(
-                                "Caller [%s] activates workflow version [%s][%s], previous active version is [%s]",
+                                "Caller [%s] activates workflow version [%s][%s], previous active version is [%s]%s",
                                 caller.getName(),
                                 workflowId,
                                 activatedResult.getActiveVersionId(),
-                                activatedResult.getPrevActiveVersionId());
+                                activatedResult.getPrevActiveVersionId(),
+                                caller.extraInfoSuffix());
                       } else {
                         timeline =
                             String.format(
-                                "Caller [%s] do nothing as workflow version [%s][%s] is already active",
+                                "Caller [%s] do nothing as workflow version [%s][%s] is already active%s",
                                 caller.getName(),
                                 workflowId,
-                                activatedResult.getPrevActiveVersionId());
+                                activatedResult.getPrevActiveVersionId(),
+                                caller.extraInfoSuffix());
                       }
 
                       MaestroJobEvent jobEvent =

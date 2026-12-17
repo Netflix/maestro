@@ -16,6 +16,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
 import com.netflix.maestro.MaestroBaseTest;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.junit.Test;
 
 public class UserTest extends MaestroBaseTest {
@@ -49,5 +52,19 @@ public class UserTest extends MaestroBaseTest {
     assertEquals(user, MAPPER.readValue(MAPPER.writeValueAsString(user), User.class));
     assertEquals("demo", user.getName());
     assertEquals(0, user.getExtraInfo().size());
+  }
+
+  @Test
+  public void testExtraInfoSuffix() {
+    assertEquals("", User.create("user1").extraInfoSuffix());
+    assertEquals(
+        "",
+        User.builder().name("user1").extraInfo(Collections.emptyMap()).build().extraInfoSuffix());
+    Map<String, Object> extraInfo = new LinkedHashMap<>();
+    extraInfo.put("key1", "value1");
+    extraInfo.put("key2", "value2");
+    assertEquals(
+        " with user info: {key1=value1, key2=value2}",
+        User.builder().name("user1").extraInfo(extraInfo).build().extraInfoSuffix());
   }
 }

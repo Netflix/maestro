@@ -155,15 +155,16 @@ public class StepAction {
     return builder.build();
   }
 
-  /** convert an action to timeline event. */
+  /** convert an action to timeline event. The user's extra info, if any, is appended at the end. */
   public TimelineEvent toTimelineEvent() {
     if (reason == null) {
       return TimelineLogEvent.info(
-          "User [%s] take action [%s] on the step", user.getName(), action.name());
+          "User [%s] take action [%s] on the step%s",
+          user.getName(), action.name(), user.extraInfoSuffix());
     }
     return TimelineLogEvent.info(
-        "User [%s] take action [%s] on the step due to reason: [%s]",
-        user.getName(), action.name(), reason);
+        "User [%s] take action [%s] on the step due to reason: [%s]%s",
+        user.getName(), action.name(), reason, user.extraInfoSuffix());
   }
 
   /** Get its unique info. */

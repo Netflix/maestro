@@ -76,7 +76,9 @@ public class SignalDependencies {
         TimelineLogEvent.builder()
             .timestamp(actionTime)
             .level(TimelineEvent.Level.INFO)
-            .message("Signal step dependencies have been bypassed by user [%s]", user)
+            .message(
+                "Signal step dependencies have been bypassed by user [%s]%s",
+                user, user.extraInfoSuffix())
             .build();
   }
 
