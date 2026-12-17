@@ -13,7 +13,6 @@
 package com.netflix.maestro.flow.engine;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,19 +21,43 @@ import org.junit.Test;
 public class GroupOwnershipChangeObserverTest {
 
   @Test
-  public void testOnGroupLostIsNoOpByDefault() {
-    List<Long> claimedGroupIds = new ArrayList<>();
-    GroupOwnershipChangeObserver observer = claimedGroupIds::add;
+  public void testCallbacksAreNoOpByDefault() {
+    GroupOwnershipChangeObserver observer = new GroupOwnershipChangeObserver() {};
 
+    observer.onGroupClaimed(1);
     observer.onGroupLost(1);
-    assertTrue(claimedGroupIds.isEmpty());
-
-    observer.onGroupClaimed(2);
-    assertEquals(List.of(2L), claimedGroupIds);
   }
 
   @Test
-  public void testOnGroupLostCanBeOverridden() {
+  public void testCallbacksCanBeOverriddenIndependently() {
+    List<Long> claimedGroupIds = new ArrayList<>();
+    GroupOwnershipChangeObserver claimObserver =
+        new GroupOwnershipChangeObserver() {
+          @Override
+          public void onGroupClaimed(long claimedGroupId) {
+            claimedGroupIds.add(claimedGroupId);
+          }
+        };
+    List<Long> lostGroupIds = new ArrayList<>();
+    GroupOwnershipChangeObserver lossObserver =
+        new GroupOwnershipChangeObserver() {
+          @Override
+          public void onGroupLost(long lostGroupId) {
+            lostGroupIds.add(lostGroupId);
+          }
+        };
+
+    claimObserver.onGroupClaimed(1);
+    claimObserver.onGroupLost(1);
+    lossObserver.onGroupClaimed(2);
+    lossObserver.onGroupLost(2);
+
+    assertEquals(List.of(1L), claimedGroupIds);
+    assertEquals(List.of(2L), lostGroupIds);
+  }
+
+  @Test
+  public void testBothCallbacksCanBeOverridden() {
     List<Long> claimedGroupIds = new ArrayList<>();
     List<Long> lostGroupIds = new ArrayList<>();
     GroupOwnershipChangeObserver observer =

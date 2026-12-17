@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.LongConsumer;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -46,6 +47,15 @@ import org.mockito.ArgumentCaptor;
 public class FlowExecutorTest extends ActorBaseTest {
 
   private FlowExecutor executor;
+
+  private static GroupOwnershipChangeObserver onClaimed(LongConsumer consumer) {
+    return new GroupOwnershipChangeObserver() {
+      @Override
+      public void onGroupClaimed(long claimedGroupId) {
+        consumer.accept(claimedGroupId);
+      }
+    };
+  }
 
   @Before
   public void setUp() {
@@ -87,7 +97,7 @@ public class FlowExecutorTest extends ActorBaseTest {
     FlowGroup group = new FlowGroup(1, 1, "testAddress", 12345);
     when(context.claimGroup()).thenReturn(group);
     List<Long> groupOwnershipUpdates = new CopyOnWriteArrayList<>();
-    executor.registerAsObserver(groupOwnershipUpdates::add);
+    executor.registerAsObserver(onClaimed(groupOwnershipUpdates::add));
     executor.init();
     verify(context, timeout(10000)).claimGroup();
     // Wait for notification and actor creation, not just the start of the database claim.
@@ -167,7 +177,7 @@ public class FlowExecutorTest extends ActorBaseTest {
     when(context.trySaveGroup(1, "test-address"))
         .thenReturn(new FlowGroup(1, 1, "test-address", 12345));
     List<Long> groupOwnershipUpdates = new ArrayList<>();
-    executor.registerAsObserver(groupOwnershipUpdates::add);
+    executor.registerAsObserver(onClaimed(groupOwnershipUpdates::add));
 
     var id = executor.startFlow(1, "test-id", "wf-1", new FlowDef(), Map.of());
     verify(context, times(1)).trySaveGroup(anyLong(), any());
@@ -248,12 +258,13 @@ public class FlowExecutorTest extends ActorBaseTest {
     var observer = mock(GroupOwnershipChangeObserver.class);
     List<Long> groupOwnershipUpdates = new ArrayList<>();
     executor.registerAsObserver(
-        groupId -> {
-          groupOwnershipUpdates.add(groupId);
-          if (groupId == 1) {
-            executor.registerAsObserver(observer);
-          }
-        });
+        onClaimed(
+            groupId -> {
+              groupOwnershipUpdates.add(groupId);
+              if (groupId == 1) {
+                executor.registerAsObserver(observer);
+              }
+            }));
 
     executor.startFlow(1, "test-id-1", "wf-1", new FlowDef(), Map.of());
     verifyNoInteractions(observer);
