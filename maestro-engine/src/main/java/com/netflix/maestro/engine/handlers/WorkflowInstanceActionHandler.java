@@ -142,10 +142,11 @@ public class WorkflowInstanceActionHandler {
       long workflowRunId,
       Actions.WorkflowInstanceAction action,
       User caller) {
-    String reason =
-        String.format(
+    TimelineLogEvent event =
+        TimelineLogEvent.info(
             "User [%s] take an action to %s the running workflow instance run%s",
             caller.getName(), action.name(), caller.extraInfoSuffix());
+    String reason = event.getMessage();
 
     LOG.debug(
         "Terminating workflow instance [{}][{}][{}] to status [{}] and reason [{}]",
@@ -169,8 +170,7 @@ public class WorkflowInstanceActionHandler {
             instance.getIdentity(),
             action.getStatus(),
             reason);
-        return WorkflowInstanceActionResponse.from(
-            instance, action.getStatus(), TimelineLogEvent.info(reason), true);
+        return WorkflowInstanceActionResponse.from(instance, action.getStatus(), event, true);
       } else {
         instance =
             instanceDao.getWorkflowInstanceRun(
@@ -183,8 +183,7 @@ public class WorkflowInstanceActionHandler {
           "Noop termination as the instance run [{}]'s status is already reached [{}]",
           instance.getIdentity(),
           action.getStatus());
-      return WorkflowInstanceActionResponse.from(
-          instance, action.getStatus(), TimelineLogEvent.info(reason), true);
+      return WorkflowInstanceActionResponse.from(instance, action.getStatus(), event, true);
     }
 
     if (instance.getStatus().isTerminal()) {
@@ -201,8 +200,7 @@ public class WorkflowInstanceActionHandler {
 
     actionDao.terminate(instance, caller, action, "manual workflow instance API call");
 
-    return WorkflowInstanceActionResponse.from(
-        instance, action.getStatus(), TimelineLogEvent.info(reason), false);
+    return WorkflowInstanceActionResponse.from(instance, action.getStatus(), event, false);
   }
 
   private WorkflowInstance loadInstanceForAction(

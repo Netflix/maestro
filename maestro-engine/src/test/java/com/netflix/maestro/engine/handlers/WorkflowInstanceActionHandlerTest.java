@@ -265,6 +265,35 @@ public class WorkflowInstanceActionHandlerTest extends MaestroEngineBaseTest {
   }
 
   @Test
+  public void testTerminateWithPercentInUserExtraInfo() {
+    User caller =
+        User.builder()
+            .name("test-caller")
+            .extraInfo(Collections.singletonMap("progress", "100%"))
+            .build();
+    String expected =
+        "User [test-caller] take an action to STOP the running workflow instance run"
+            + " with user info: {progress=100%}";
+
+    when(instance.getStatus()).thenReturn(WorkflowInstance.Status.CREATED);
+    assertEquals(
+        expected,
+        actionHandler.stop("test-workflow", 1, 1, caller).getTimelineEvent().getMessage());
+
+    when(instance.getStatus()).thenReturn(WorkflowInstance.Status.IN_PROGRESS);
+    when(instance.getRunStatus()).thenReturn(WorkflowInstance.Status.STOPPED);
+    assertEquals(
+        expected,
+        actionHandler.stop("test-workflow", 1, 1, caller).getTimelineEvent().getMessage());
+
+    when(instance.getRunStatus()).thenReturn(WorkflowInstance.Status.IN_PROGRESS);
+    when(instance.getExecutionId()).thenReturn("foo");
+    assertEquals(
+        expected,
+        actionHandler.stop("test-workflow", 1, 1, caller).getTimelineEvent().getMessage());
+  }
+
+  @Test
   public void testInvalidStop() {
     when(instance.getStatus()).thenReturn(WorkflowInstance.Status.TIMED_OUT);
     when(instance.getIdentity()).thenReturn("test-id");
