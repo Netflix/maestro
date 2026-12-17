@@ -26,8 +26,10 @@ import com.netflix.maestro.models.tagpermits.TagPermit;
 import com.netflix.maestro.queue.MaestroQueueSystem;
 import com.netflix.maestro.queue.models.MessageDto;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,6 +62,13 @@ public final class MaestroTagPermitTask implements FlowTask {
   /** Action code for new step tag permit acquiring. */
   public static final int STEP_TAG_PERMIT_CHANGE_CODE = 4;
 
+  /** Rank order within a priority namespace: higher weight first, then earlier creation time. */
+  private static final Comparator<StepTagPermit> RANK_ORDER =
+      Comparator.comparingInt((StepTagPermit stp) -> stp.priority().getWeight())
+          .reversed()
+          .thenComparingLong(StepTagPermit::createTime)
+          .thenComparing(StepTagPermit::uuid);
+
   private final MaestroTagPermitDao tagPermitDao;
   private final TagPermitTaskProperties properties;
   private final MaestroQueueSystem queueSystem;
@@ -78,6 +87,8 @@ public final class MaestroTagPermitTask implements FlowTask {
 
     // key is seq_num, value is step tag permit
     private final SortedMap<Long, StepTagPermit> queuedSteps = new TreeMap<>();
+    // key is priority namespace, val is its queued steps in rank order with their seq_num
+    private final Map<String, SortedMap<StepTagPermit, Long>> rankedSteps = new HashMap<>();
 
     private long lastCleanupTs;
     private long maxSeqNum;
@@ -101,7 +112,18 @@ public final class MaestroTagPermitTask implements FlowTask {
           }
         }
       }
-      queuedSteps.remove(stepUuidSeq.seqNum());
+      StepTagPermit queued = queuedSteps.remove(stepUuidSeq.seqNum());
+      if (queued != null && queued.priority() != null) {
+        rankedSteps.get(queued.priority().getNamespace()).remove(queued);
+      }
+    }
+
+    private void removeQueuedStep(StepTagPermit stp) {
+      if (stp.priority() == null) {
+        queuedSteps.remove(stp.seqNum());
+      } else { // the step might have been moved to another seq_num
+        queuedSteps.remove(rankedSteps.get(stp.priority().getNamespace()).remove(stp));
+      }
     }
 
     @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
@@ -119,6 +141,11 @@ public final class MaestroTagPermitTask implements FlowTask {
         }
       } else { // queued
         queuedSteps.put(stp.seqNum(), stp);
+        if (stp.priority() != null) {
+          rankedSteps
+              .computeIfAbsent(stp.priority().getNamespace(), ns -> new TreeMap<>(RANK_ORDER))
+              .put(stp, stp.seqNum());
+        }
       }
       if (stp.seqNum() > maxSeqNum) {
         maxSeqNum = stp.seqNum();
@@ -140,11 +167,23 @@ public final class MaestroTagPermitTask implements FlowTask {
     @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
     private void assignTagPermits(
         MaestroTagPermitDao tagPermitDao, MaestroQueueSystem queueSystem, MaestroMetrics metrics) {
-      List<Long> toDelete = new ArrayList<>();
-      for (Map.Entry<Long, StepTagPermit> entry : queuedSteps.entrySet()) {
-        StepTagPermit stp = entry.getValue();
+      List<StepTagPermit> toDelete = new ArrayList<>();
+      // key is priority namespace, val is the cursor over its ranked steps
+      Map<String, Iterator<Map.Entry<StepTagPermit, Long>>> cursors = new HashMap<>();
+      Iterator<StepTagPermit> positions = queuedSteps.values().iterator();
+      while (positions.hasNext()) {
+        StepTagPermit holder = positions.next();
+        StepTagPermit stp = holder;
+        Iterator<Map.Entry<StepTagPermit, Long>> cursor = null;
+        if (holder.priority() != null) { // the position is taken by the next ranked step
+          cursor =
+              cursors.computeIfAbsent(
+                  holder.priority().getNamespace(),
+                  ns -> rankedSteps.get(ns).entrySet().iterator());
+          stp = queuedSteps.get(cursor.next().getValue());
+        }
         if (stepHoldingTags.containsKey(stp.uuid())) {
-          toDelete.add(entry.getKey());
+          toDelete.add(stp);
           continue;
         }
         boolean canAcquire = true;
@@ -157,14 +196,45 @@ public final class MaestroTagPermitTask implements FlowTask {
           }
         }
         if (canAcquire) {
-          boolean acquired = tagPermitDao.markStepTagPermitAcquired(stp.uuid());
+          boolean swapped = stp.seqNum() != holder.seqNum();
+          boolean acquired =
+              swapped
+                  ? tagPermitDao.markStepTagPermitAcquiredAndSwapped(
+                      stp.uuid(), stp.seqNum(), holder.uuid(), holder.seqNum())
+                  : tagPermitDao.markStepTagPermitAcquired(stp.uuid());
           if (!acquired) {
             continue;
           }
           addStepTagPermit(
               new StepTagPermit(
-                  stp.uuid(), stp.seqNum(), ACQUIRED_STATUS_CODE, stp.tags(), null, null));
-          toDelete.add(entry.getKey());
+                  stp.uuid(),
+                  holder.seqNum(),
+                  ACQUIRED_STATUS_CODE,
+                  stp.tags(),
+                  null,
+                  null,
+                  stp.priority(),
+                  stp.createTime()));
+          positions.remove();
+          if (cursor != null) {
+            cursor.remove();
+          }
+          if (swapped) { // the holder moves to the seq_num of the acquired step
+            StepTagPermit moved =
+                new StepTagPermit(
+                    holder.uuid(),
+                    stp.seqNum(),
+                    holder.status(),
+                    holder.tags(),
+                    holder.limits(),
+                    holder.event(),
+                    holder.priority(),
+                    holder.createTime());
+            // both puts replace the value of an existing key, which does not structurally modify
+            // the maps, so the iterations over them stay valid
+            queuedSteps.put(moved.seqNum(), moved);
+            rankedSteps.get(moved.priority().getNamespace()).put(moved, moved.seqNum());
+          }
 
           var msg = // wake up the step
               MessageDto.createMessageForWakeUp(
@@ -176,7 +246,8 @@ public final class MaestroTagPermitTask implements FlowTask {
           metrics.counter(MetricConstants.TAG_PERMIT_ACQUIRED_METRIC, getClass());
         }
       }
-      toDelete.forEach(queuedSteps::remove);
+      toDelete.forEach(this::removeQueuedStep);
+      rankedSteps.values().removeIf(Map::isEmpty);
     }
   }
 

@@ -18,6 +18,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -31,6 +32,7 @@ import com.netflix.maestro.engine.properties.TagPermitTaskProperties;
 import com.netflix.maestro.flow.models.Flow;
 import com.netflix.maestro.flow.models.Task;
 import com.netflix.maestro.models.Constants;
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.models.definition.User;
 import com.netflix.maestro.models.tagpermits.TagPermit;
 import com.netflix.maestro.models.timeline.TimelineActionEvent;
@@ -43,6 +45,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 
 public class MaestroTagPermitTaskTest extends MaestroEngineBaseTest {
@@ -83,9 +86,18 @@ public class MaestroTagPermitTaskTest extends MaestroEngineBaseTest {
                 MaestroTagPermitTask.ACQUIRED_STATUS_CODE,
                 new String[] {"tag1"},
                 null,
-                null),
+                null,
+                null,
+                0L),
             new StepTagPermit(
-                UUID.randomUUID(), 2L, 6, new String[] {"tag2"}, new Integer[] {3}, null));
+                UUID.randomUUID(),
+                2L,
+                6,
+                new String[] {"tag2"},
+                new Integer[] {3},
+                null,
+                null,
+                0L));
     when(tagPermitDao.loadStepTagPermits(any(), anyInt()))
         .thenReturn(stepTagPermits)
         .thenReturn(List.of());
@@ -170,7 +182,9 @@ public class MaestroTagPermitTaskTest extends MaestroEngineBaseTest {
                     .author(User.builder().name("test-user").build())
                     .message("test-message")
                     .info(123L)
-                    .build()));
+                    .build(),
+                null,
+                0L));
     when(tagPermitDao.loadStepTagPermits(any(), anyInt()))
         .thenReturn(stepTagPermits)
         .thenReturn(Collections.emptyList());
@@ -202,14 +216,18 @@ public class MaestroTagPermitTaskTest extends MaestroEngineBaseTest {
                 MaestroTagPermitTask.ACQUIRED_STATUS_CODE,
                 new String[] {"tag1"},
                 null,
-                null),
+                null,
+                null,
+                0L),
             new StepTagPermit(
                 queuedUuid,
                 2L,
                 6, // queued status
                 new String[] {"tag1"},
                 new Integer[] {1},
-                null));
+                null,
+                null,
+                0L));
     when(tagPermitDao.loadStepTagPermits(any(), anyInt()))
         .thenReturn(stepTagPermits)
         .thenReturn(Collections.emptyList());
@@ -230,5 +248,283 @@ public class MaestroTagPermitTaskTest extends MaestroEngineBaseTest {
 
     verify(tagPermitDao, times(1)).removeTagPermits(anyInt());
     verify(tagPermitDao, times(1)).removeReleasedStepTagPermits(anyInt());
+  }
+
+  private StepTagPermit queuedStep(
+      UUID uuid, long seqNum, String namespace, int weight, String... tags) {
+    Priority priority = null;
+    if (namespace != null) {
+      priority = new Priority();
+      priority.setNamespace(namespace);
+      priority.setWeight(weight);
+    }
+    return new StepTagPermit(
+        uuid,
+        seqNum,
+        6, // queued status
+        tags,
+        new Integer[tags.length],
+        TimelineActionEvent.builder()
+            .action("test")
+            .author(User.create("tester"))
+            .message("test-message")
+            .info(123L)
+            .build(),
+        priority,
+        seqNum); // created in the order of seq num
+  }
+
+  private void startWith(List<TagPermit> tagPermits, List<StepTagPermit> stepTagPermits) {
+    when(tagPermitDao.getSyncedTagPermits(anyString(), anyInt()))
+        .thenReturn(tagPermits)
+        .thenReturn(List.of());
+    when(tagPermitDao.loadStepTagPermits(any(), anyInt()))
+        .thenReturn(stepTagPermits)
+        .thenReturn(List.of());
+    tagPermitTask.start(flow, task);
+  }
+
+  private void acquireAll() {
+    when(tagPermitDao.markStepTagPermitAcquired(any())).thenReturn(true);
+    when(tagPermitDao.markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong()))
+        .thenReturn(true);
+  }
+
+  @Test
+  public void testAssignByWeightThenArrivalWithinNamespace() {
+    UUID t1 = UUID.randomUUID();
+    UUID t2 = UUID.randomUUID();
+    UUID t3 = UUID.randomUUID();
+    UUID t4 = UUID.randomUUID();
+    UUID t5 = UUID.randomUUID();
+    startWith(
+        List.of(new TagPermit("tag1", 3, null, null)),
+        List.of(
+            queuedStep(t1, 1L, "ns1", 0, "tag1"),
+            queuedStep(t2, 2L, "ns1", 0, "tag1"),
+            queuedStep(t3, 3L, "ns1", 3, "tag1"),
+            queuedStep(t4, 4L, "ns1", 2, "tag1"),
+            queuedStep(t5, 5L, "ns1", 0, "tag1")));
+    acquireAll();
+
+    tagPermitTask.execute(flow, task);
+
+    // t3 takes the position of t1, t4 takes the position of t2, then t1 takes the third position
+    InOrder inOrder = inOrder(tagPermitDao);
+    inOrder.verify(tagPermitDao).markStepTagPermitAcquiredAndSwapped(t3, 3L, t1, 1L);
+    inOrder.verify(tagPermitDao).markStepTagPermitAcquiredAndSwapped(t4, 4L, t2, 2L);
+    inOrder.verify(tagPermitDao).markStepTagPermitAcquired(t1);
+    verify(tagPermitDao, times(2))
+        .markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong());
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquired(any());
+    verify(queueSystem, times(3)).notify(any());
+  }
+
+  @Test
+  public void testLastPermitOfSharedTagKeepsArrivalOrder() {
+    UUID t0 = UUID.randomUUID();
+    UUID t1 = UUID.randomUUID();
+    UUID t2 = UUID.randomUUID();
+    UUID t3 = UUID.randomUUID();
+    startWith(
+        List.of(new TagPermit("tag1", 5, null, null), new TagPermit("tag2", 1, null, null)),
+        List.of(
+            queuedStep(t0, 1L, null, 0, "tag2"),
+            queuedStep(t1, 2L, "ns1", 0, "tag1", "tag2"),
+            queuedStep(t2, 3L, null, 0, "tag2"),
+            queuedStep(t3, 4L, "ns1", 3, "tag1", "tag2")));
+    acquireAll();
+
+    tagPermitTask.execute(flow, task);
+
+    // t0 arrives before the first position of ns1, so the weight of t3 does not pass it
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquired(t0);
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquired(any());
+    verify(tagPermitDao, never())
+        .markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong());
+    verify(queueSystem, times(1)).notify(any());
+  }
+
+  @Test
+  public void testWeightOnlyMovesWithinPositionsOfNamespace() {
+    UUID t0 = UUID.randomUUID();
+    UUID t1 = UUID.randomUUID();
+    UUID t2 = UUID.randomUUID();
+    UUID t3 = UUID.randomUUID();
+    startWith(
+        List.of(new TagPermit("tag1", 5, null, null), new TagPermit("tag2", 2, null, null)),
+        List.of(
+            queuedStep(t0, 1L, null, 0, "tag2"),
+            queuedStep(t1, 2L, "ns1", 0, "tag1", "tag2"),
+            queuedStep(t2, 3L, null, 0, "tag2"),
+            queuedStep(t3, 4L, "ns1", 3, "tag1", "tag2")));
+    acquireAll();
+
+    tagPermitTask.execute(flow, task);
+
+    // t0 keeps the first position, then t3 takes the position of t1 ahead of t2
+    InOrder inOrder = inOrder(tagPermitDao);
+    inOrder.verify(tagPermitDao).markStepTagPermitAcquired(t0);
+    inOrder.verify(tagPermitDao).markStepTagPermitAcquiredAndSwapped(t3, 4L, t1, 2L);
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquired(any());
+    verify(tagPermitDao, times(1))
+        .markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong());
+    verify(queueSystem, times(2)).notify(any());
+  }
+
+  @Test
+  public void testNamespacesAreRankedIndependently() {
+    UUID a1 = UUID.randomUUID();
+    UUID b1 = UUID.randomUUID();
+    UUID a2 = UUID.randomUUID();
+    startWith(
+        List.of(new TagPermit("tag1", 1, null, null)),
+        List.of(
+            queuedStep(a1, 1L, "ns1", 1, "tag1"),
+            queuedStep(b1, 2L, "ns2", 9, "tag1"),
+            queuedStep(a2, 3L, "ns1", 5, "tag1")));
+    acquireAll();
+
+    tagPermitTask.execute(flow, task);
+
+    // the first position belongs to ns1, so b1 of ns2 does not take it with a larger weight
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquiredAndSwapped(a2, 3L, a1, 1L);
+    verify(tagPermitDao, times(1))
+        .markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong());
+    verify(tagPermitDao, never()).markStepTagPermitAcquired(any());
+    verify(queueSystem, times(1)).notify(any());
+  }
+
+  @Test
+  public void testSameWeightKeepsArrivalOrderAfterSwap() {
+    UUID t1 = UUID.randomUUID();
+    UUID t2 = UUID.randomUUID();
+    UUID t3 = UUID.randomUUID();
+    startWith(
+        List.of(new TagPermit("tag1", 1, null, null)),
+        List.of(
+            queuedStep(t1, 1L, "ns1", 0, "tag1"),
+            queuedStep(t2, 2L, "ns1", 0, "tag1"),
+            queuedStep(t3, 3L, "ns1", 3, "tag1")));
+    acquireAll();
+
+    tagPermitTask.execute(flow, task);
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquiredAndSwapped(t3, 3L, t1, 1L);
+
+    // t3 is released with the seq num it acquired with
+    when(task.getCode()).thenReturn(MaestroTagPermitTask.STEP_TAG_PERMIT_DELETE_CODE);
+    when(tagPermitDao.removeReleasedStepTagPermits(anyInt()))
+        .thenReturn(List.of(new StepUuidSeq(t3, 1L)))
+        .thenReturn(List.of());
+    tagPermitTask.execute(flow, task);
+
+    // t1 is moved to seq num 3 but still acquires ahead of t2 as it arrives first
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquiredAndSwapped(t1, 3L, t2, 2L);
+    verify(tagPermitDao, times(2))
+        .markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong());
+    verify(tagPermitDao, never()).markStepTagPermitAcquired(any());
+    verify(queueSystem, times(2)).notify(any());
+  }
+
+  @Test
+  public void testSwapNotAcquiredKeepsStepsQueued() {
+    UUID t1 = UUID.randomUUID();
+    UUID t3 = UUID.randomUUID();
+    startWith(
+        List.of(new TagPermit("tag1", 1, null, null)),
+        List.of(queuedStep(t1, 1L, "ns1", 0, "tag1"), queuedStep(t3, 2L, "ns1", 3, "tag1")));
+
+    tagPermitTask.execute(flow, task);
+
+    // neither is acquired, t3 is tried in the first position and t1 in the second one
+    InOrder inOrder = inOrder(tagPermitDao);
+    inOrder.verify(tagPermitDao).markStepTagPermitAcquiredAndSwapped(t3, 2L, t1, 1L);
+    inOrder.verify(tagPermitDao).markStepTagPermitAcquiredAndSwapped(t1, 1L, t3, 2L);
+    verify(queueSystem, never()).notify(any());
+
+    when(tagPermitDao.markStepTagPermitAcquiredAndSwapped(t3, 2L, t1, 1L)).thenReturn(true);
+    tagPermitTask.execute(flow, task);
+
+    // t3 is acquired with the same seq nums, then tag1 is full for t1
+    verify(tagPermitDao, times(2)).markStepTagPermitAcquiredAndSwapped(t3, 2L, t1, 1L);
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquiredAndSwapped(t1, 1L, t3, 2L);
+    verify(tagPermitDao, never()).markStepTagPermitAcquired(any());
+    verify(queueSystem, times(1)).notify(any());
+  }
+
+  @Test
+  public void testReleasedQueuedStepIsNotRanked() {
+    UUID holding = UUID.randomUUID();
+    UUID t1 = UUID.randomUUID();
+    UUID t3 = UUID.randomUUID();
+    startWith(
+        List.of(new TagPermit("tag1", 1, null, null)),
+        List.of(
+            new StepTagPermit(
+                holding,
+                1L,
+                MaestroTagPermitTask.ACQUIRED_STATUS_CODE,
+                new String[] {"tag1"},
+                null,
+                null,
+                null,
+                1L),
+            queuedStep(t1, 2L, "ns1", 0, "tag1"),
+            queuedStep(t3, 3L, "ns1", 3, "tag1")));
+    acquireAll();
+
+    tagPermitTask.execute(flow, task);
+    verify(tagPermitDao, never()).markStepTagPermitAcquired(any());
+    verify(tagPermitDao, never())
+        .markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong());
+
+    // t3 is released while queued and the holding step releases tag1
+    when(task.getCode()).thenReturn(MaestroTagPermitTask.STEP_TAG_PERMIT_DELETE_CODE);
+    when(tagPermitDao.removeReleasedStepTagPermits(anyInt()))
+        .thenReturn(List.of(new StepUuidSeq(t3, 3L), new StepUuidSeq(holding, 1L)))
+        .thenReturn(List.of());
+    tagPermitTask.execute(flow, task);
+
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquired(t1);
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquired(any());
+    verify(tagPermitDao, never())
+        .markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong());
+    verify(queueSystem, times(1)).notify(any());
+  }
+
+  @Test
+  public void testQueuedStepAlreadyHoldingTagsIsRemoved() {
+    UUID t1 = UUID.randomUUID();
+    UUID t3 = UUID.randomUUID();
+    startWith(
+        List.of(new TagPermit("tag1", 3, null, null)),
+        List.of(
+            new StepTagPermit(
+                t3,
+                1L,
+                MaestroTagPermitTask.ACQUIRED_STATUS_CODE,
+                new String[] {"tag1"},
+                null,
+                null,
+                null,
+                1L),
+            queuedStep(t3, 1L, "ns1", 3, "tag1"),
+            queuedStep(t1, 2L, "ns1", 0, "tag1")));
+    acquireAll();
+
+    tagPermitTask.execute(flow, task);
+
+    // t3 already holds tag1, so it is removed from the queue and t1 acquires in its own position
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquired(t1);
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquired(any());
+    verify(tagPermitDao, never())
+        .markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong());
+
+    tagPermitTask.execute(flow, task);
+
+    verify(tagPermitDao, times(1)).markStepTagPermitAcquired(any());
+    verify(tagPermitDao, never())
+        .markStepTagPermitAcquiredAndSwapped(any(), anyLong(), any(), anyLong());
+    verify(queueSystem, times(1)).notify(any());
   }
 }

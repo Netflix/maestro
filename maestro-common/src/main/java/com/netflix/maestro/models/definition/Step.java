@@ -47,6 +47,9 @@ public interface Step {
   /** Get step tags. */
   TagList getTags();
 
+  /** Get step priority, which replaces the workflow priority for the step if set. */
+  Priority getPriority();
+
   /** Get step timeout in seconds. */
   ParsableLong getTimeout();
 

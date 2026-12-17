@@ -15,6 +15,7 @@ package com.netflix.maestro.engine.concurrency;
 import com.netflix.maestro.engine.dao.MaestroTagPermitDao;
 import com.netflix.maestro.engine.tasks.MaestroTagPermitTask;
 import com.netflix.maestro.models.Constants;
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.models.definition.Tag;
 import com.netflix.maestro.models.definition.User;
 import com.netflix.maestro.models.tagpermits.TagPermit;
@@ -48,17 +49,19 @@ public class MaestroTagPermitManager implements TagPermitManager {
    *
    * @param tagsList list of tags to acquire permits for.
    * @param stepUuid step uuid.
+   * @param priority step priority, null means the step is not ranked by priority.
    * @return status of acquisition.
    */
   @Override
-  public Status acquire(List<Tag> tagsList, String stepUuid, TimelineEvent event) {
+  public Status acquire(
+      List<Tag> tagsList, String stepUuid, TimelineEvent event, Priority priority) {
     if (ObjectHelper.isCollectionEmptyOrNull(tagsList)) {
       return new Status(true, "No tags associated with the step, skip the tag permit acquisition");
     }
     UUID uuid = UUID.fromString(stepUuid);
     int statusCode = tagPermitDao.getStepTagPermitStatus(uuid);
     if (statusCode == NOT_FOUND_STATUS_CODE) {
-      boolean res = tagPermitDao.insertStepTagPermit(tagsList, uuid, event);
+      boolean res = tagPermitDao.insertStepTagPermit(tagsList, uuid, event, priority);
       if (res) {
         wakeUpTagPermitTask(MaestroTagPermitTask.STEP_TAG_PERMIT_CHANGE_CODE);
       }

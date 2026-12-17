@@ -67,6 +67,10 @@ public abstract class AbstractStep implements Step {
   private TagList tags;
 
   @Getter(onMethod = @__({@Override}))
+  @Valid
+  private Priority priority; // null means to use the workflow priority if set
+
+  @Getter(onMethod = @__({@Override}))
   @TimeoutConstraint
   private ParsableLong timeout;
 

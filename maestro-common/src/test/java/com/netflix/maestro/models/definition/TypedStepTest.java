@@ -54,6 +54,32 @@ public class TypedStepTest extends MaestroBaseTest {
   }
 
   @Test
+  public void testSerDeStepWithPriority() throws Exception {
+    TypedStep typedStep =
+        (TypedStep)
+            loadObject("fixtures/typedsteps/sample-typed-step-with-priority.json", Step.class);
+    Assertions.assertThat(validator.validate(typedStep)).isEmpty();
+
+    Assert.assertEquals("demo-namespace", typedStep.getPriority().getNamespace());
+    Assert.assertEquals(7, typedStep.getPriority().getWeight());
+
+    TypedStep parsed =
+        (TypedStep) MAPPER.readValue(MAPPER.writeValueAsString(typedStep), Step.class);
+    Assertions.assertThat(typedStep).usingRecursiveComparison().isEqualTo(parsed);
+
+    typedStep.getPriority().setNamespace(null);
+    Set<ConstraintViolation<TypedStep>> violations = validator.validate(typedStep);
+    Assertions.assertThat(violations).hasSize(1);
+    Assert.assertEquals(
+        "priority.namespace", violations.iterator().next().getPropertyPath().toString());
+
+    typedStep =
+        (TypedStep)
+            loadObject("fixtures/typedsteps/sample-typed-step-with-timeouts.json", Step.class);
+    Assert.assertNull(typedStep.getPriority());
+  }
+
+  @Test
   public void testInvalidTimeouts() throws Exception {
     TypedStep typedStep =
         (TypedStep)

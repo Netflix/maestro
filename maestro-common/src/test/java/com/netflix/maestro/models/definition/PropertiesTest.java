@@ -37,4 +37,20 @@ public class PropertiesTest extends MaestroBaseTest {
     Properties to = Properties.merge(from, empty);
     assertEquals(from, to);
   }
+
+  @Test
+  public void testPriority() throws Exception {
+    Properties properties =
+        loadObject("fixtures/workflows/definition/sample-properties.json", Properties.class);
+    assertEquals("demo-namespace", properties.getPriority().getNamespace());
+    assertEquals(5, properties.getPriority().getWeight());
+
+    Priority priority = new Priority();
+    priority.setNamespace("another-namespace");
+    Properties change = new Properties();
+    change.setPriority(priority);
+    assertEquals(priority, Properties.merge(change, properties).getPriority());
+    assertEquals(
+        properties.getPriority(), Properties.merge(new Properties(), properties).getPriority());
+  }
 }

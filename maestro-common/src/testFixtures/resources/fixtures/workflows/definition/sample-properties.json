@@ -5,6 +5,10 @@
     "workflow_concurrency": 20
   },
   "step_concurrency": 20,
+  "priority": {
+    "namespace": "demo-namespace",
+    "weight": 5
+  },
   "alerting": {
     "tct": {
       "completed_by_hour": 1,
