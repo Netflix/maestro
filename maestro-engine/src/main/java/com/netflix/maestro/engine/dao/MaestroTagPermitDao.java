@@ -111,11 +111,13 @@ public class MaestroTagPermitDao extends AbstractDatabaseDao {
     String timelineForInsert =
         toJson(
             TimelineLogEvent.info(
-                "User [%s] created the tag permit with limit [%s]", user.getName(), limit));
+                "User [%s] created the tag permit with limit [%s]%s",
+                user.getName(), limit, user.extraInfoSuffix()));
     String timelineForUpdate =
         toJson(
             TimelineLogEvent.info(
-                "User [%s] updated the tag permit to the new limit [%s]", user.getName(), limit));
+                "User [%s] updated the tag permit to the new limit [%s]%s",
+                user.getName(), limit, user.extraInfoSuffix()));
     String extraInfoJson = (extraInfo == null || extraInfo.isEmpty()) ? null : toJson(extraInfo);
     withMetricLogError(
         () ->

@@ -144,8 +144,8 @@ public class WorkflowInstanceActionHandler {
       User caller) {
     String reason =
         String.format(
-            "User [%s] take an action to %s the running workflow instance run",
-            caller.getName(), action.name());
+            "User [%s] take an action to %s the running workflow instance run%s",
+            caller.getName(), action.name(), caller.extraInfoSuffix());
 
     LOG.debug(
         "Terminating workflow instance [{}][{}][{}] to status [{}] and reason [{}]",

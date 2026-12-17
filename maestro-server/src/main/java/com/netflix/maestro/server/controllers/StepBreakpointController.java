@@ -123,6 +123,7 @@ public class StepBreakpointController {
             stepId,
             Constants.MATCH_ALL_STEP_ATTEMPTS,
             resume);
+    User caller = callerBuilder.build();
     return StepBreakpointDeleteResponse.builder()
         .workflowId(workflowId)
         .stepId(stepId)
@@ -130,8 +131,8 @@ public class StepBreakpointController {
             TimelineLogEvent.builder()
                 .level(TimelineEvent.Level.INFO)
                 .message(
-                    "StepBreakpoint has been removed by the user [%s]. Total of [%d] steps have been resumed",
-                    callerBuilder.build(), resumedSteps)
+                    "StepBreakpoint has been removed by the user [%s]. Total of [%d] steps have been resumed%s",
+                    caller, resumedSteps, caller.extraInfoSuffix())
                 .build())
         .build();
   }
@@ -196,6 +197,7 @@ public class StepBreakpointController {
         instance.getWorkflowRunId(),
         stepId,
         stepAttemptId);
+    User caller = callerBuilder.build();
     return StepInstanceActionResponse.builder()
         .workflowId(workflowId)
         .workflowInstanceId(workflowInstanceId)
@@ -204,8 +206,11 @@ public class StepBreakpointController {
         .stepAttemptId(stepAttemptId)
         .timelineEvent(
             TimelineLogEvent.info(
-                "User [%s] take action [%s] on the step [%s]",
-                callerBuilder.build().getName(), Actions.StepInstanceAction.RESUME, stepId))
+                "User [%s] take action [%s] on the step [%s]%s",
+                caller.getName(),
+                Actions.StepInstanceAction.RESUME,
+                stepId,
+                caller.extraInfoSuffix()))
         .build();
   }
 
