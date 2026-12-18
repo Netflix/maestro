@@ -49,6 +49,7 @@ import lombok.ToString;
       "access_control",
       "run_strategy",
       "step_concurrency",
+      "priority",
       "alerting",
       "alerting_disabled",
       "signal_trigger_disabled",
@@ -70,6 +71,7 @@ public final class PropertiesSnapshot {
   @Valid private final AccessControl accessControl;
   @Valid private final RunStrategy runStrategy;
   private final Long stepConcurrency;
+  @Valid private final Priority priority;
   @Valid private final Alerting alerting;
   private Boolean alertingDisabled;
   private Boolean signalTriggerDisabled;
@@ -96,6 +98,7 @@ public final class PropertiesSnapshot {
         .accessControl(properties.getAccessControl())
         .runStrategy(properties.getRunStrategy())
         .stepConcurrency(properties.getStepConcurrency())
+        .priority(properties.getPriority())
         .alerting(properties.getAlerting())
         .alertingDisabled(properties.getAlertingDisabled())
         .signalTriggerDisabled(properties.getSignalTriggerDisabled())
@@ -112,6 +115,7 @@ public final class PropertiesSnapshot {
     properties.setAccessControl(accessControl);
     properties.setRunStrategy(runStrategy);
     properties.setStepConcurrency(stepConcurrency);
+    properties.setPriority(priority);
     properties.setAlerting(alerting);
     properties.setAlertingDisabled(alertingDisabled);
     properties.setSignalTriggerDisabled(signalTriggerDisabled);

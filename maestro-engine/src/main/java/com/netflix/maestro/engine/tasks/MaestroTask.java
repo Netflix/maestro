@@ -51,6 +51,7 @@ import com.netflix.maestro.models.Actions;
 import com.netflix.maestro.models.Constants;
 import com.netflix.maestro.models.artifact.Artifact;
 import com.netflix.maestro.models.definition.FailureMode;
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.models.definition.RetryPolicy;
 import com.netflix.maestro.models.definition.Step;
 import com.netflix.maestro.models.definition.Tag;
@@ -915,7 +916,7 @@ public final class MaestroTask implements FlowTask {
                 evaluateParams(flow, task, stepDefinition, workflowSummary, runtimeSummary);
             break;
           case WAITING_FOR_PERMITS:
-            if (permitsReady(flow, workflowSummary, runtimeSummary)) {
+            if (permitsReady(flow, stepDefinition, workflowSummary, runtimeSummary)) {
               // If all required tag permits are acquired, then transition to starting.
               runtimeSummary.markStarting(tracingManager);
               task.setStartTime(runtimeSummary.getRuntimeState().getStartTime());
@@ -1208,10 +1209,17 @@ public final class MaestroTask implements FlowTask {
   }
 
   private boolean permitsReady(
-      Flow flow, WorkflowSummary workflowSummary, StepRuntimeSummary runtimeSummary) {
+      Flow flow,
+      Step stepDefinition,
+      WorkflowSummary workflowSummary,
+      StepRuntimeSummary runtimeSummary) {
     try {
       List<Tag> allTags = workflowSummary.deriveRuntimeTagPermits(runtimeSummary);
       allTags.addAll(runtimeSummary.getTags().getTags());
+      // the step priority replaces the workflow priority if set
+      Priority priority =
+          ObjectHelper.valueOrDefault(
+              stepDefinition.getPriority(), workflowSummary.getRunProperties().getPriority());
 
       TagPermitManager.Status tagPermitStatus =
           tagPermitAcquirer.acquire(
@@ -1225,7 +1233,8 @@ public final class MaestroTask implements FlowTask {
                   .info(flow.getGroupId()) // use info field to store flow group id
                   .message(flow.getReference())
                   .author(User.create(runtimeSummary.getStepId()))
-                  .build());
+                  .build(),
+              priority);
       runtimeSummary.addTimeline(TimelineLogEvent.info(tagPermitStatus.message()));
       return tagPermitStatus.success();
     } catch (RuntimeException e) { // Currently, assume all runtime exception is retryable

@@ -23,6 +23,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.netflix.maestro.engine.MaestroEngineBaseTest;
+import com.netflix.maestro.engine.concurrency.TagPermitManager;
 import com.netflix.maestro.engine.dao.MaestroStepInstanceActionDao;
 import com.netflix.maestro.engine.db.DbOperation;
 import com.netflix.maestro.engine.db.StepAction;
@@ -44,6 +45,7 @@ import com.netflix.maestro.models.Defaults;
 import com.netflix.maestro.models.definition.AbstractStep;
 import com.netflix.maestro.models.definition.FailureMode;
 import com.netflix.maestro.models.definition.ParsableLong;
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.models.definition.RetryPolicy;
 import com.netflix.maestro.models.definition.Step;
 import com.netflix.maestro.models.definition.StepType;
@@ -51,6 +53,7 @@ import com.netflix.maestro.models.definition.TimeoutPhase;
 import com.netflix.maestro.models.definition.TypedStep;
 import com.netflix.maestro.models.instance.RestartConfig;
 import com.netflix.maestro.models.instance.RunPolicy;
+import com.netflix.maestro.models.instance.RunProperties;
 import com.netflix.maestro.models.instance.StepInstance;
 import com.netflix.maestro.models.instance.StepInstanceTransition;
 import com.netflix.maestro.models.instance.StepRuntimeState;
@@ -90,6 +93,7 @@ public class MaestroTaskTest extends MaestroEngineBaseTest {
   @Mock private MaestroTask maestroTask;
   @Mock private StepRuntimeCallbackDelayPolicy callbackDelayPolicy;
   @Mock private OutputDataManager outputDataManager;
+  @Mock private TagPermitManager tagPermitManager;
   private StepTimeoutProperties timeoutProperties;
   private Task task;
   private long taskRetryCount;
@@ -496,7 +500,7 @@ public class MaestroTaskTest extends MaestroEngineBaseTest {
             outputDataManager,
             null,
             actionDao,
-            null,
+            tagPermitManager,
             null,
             callbackDelayPolicy,
             timeoutProperties,
@@ -960,6 +964,56 @@ public class MaestroTaskTest extends MaestroEngineBaseTest {
     createAndRunMaestroTask(1, Flow.Status.RUNNING, stepDef, runtimeSummary, workflowSummary);
 
     verify(stepRuntimeManager, never()).terminate(any(), any(), any());
+  }
+
+  @Test
+  public void testAcquirePermitsWithStepPriority() throws Exception {
+    Step stepDef =
+        loadObject("fixtures/typedsteps/sample-typed-step-with-priority.json", Step.class);
+
+    // the step priority replaces the workflow priority
+    assertAcquirePermitsWithPriority(
+        stepDef, createPriority("test-namespace", 3), createPriority("demo-namespace", 7));
+  }
+
+  @Test
+  public void testAcquirePermitsWithWorkflowPriority() throws Exception {
+    Step stepDef = loadObject("fixtures/typedsteps/sample-typed-step.json", Step.class);
+
+    assertAcquirePermitsWithPriority(
+        stepDef, createPriority("test-namespace", 3), createPriority("test-namespace", 3));
+  }
+
+  @Test
+  public void testAcquirePermitsWithoutPriority() throws Exception {
+    Step stepDef = loadObject("fixtures/typedsteps/sample-typed-step.json", Step.class);
+
+    assertAcquirePermitsWithPriority(stepDef, null, null);
+  }
+
+  private Priority createPriority(String namespace, int weight) {
+    Priority priority = new Priority();
+    priority.setNamespace(namespace);
+    priority.setWeight(weight);
+    return priority;
+  }
+
+  private void assertAcquirePermitsWithPriority(
+      Step stepDef, Priority workflowPriority, Priority expected) throws Exception {
+    StepRuntimeSummary runtimeSummary =
+        loadTimeoutRuntimeSummary(StepInstance.Status.WAITING_FOR_PERMITS);
+    WorkflowSummary workflowSummary = new WorkflowSummary();
+    RunProperties runProperties = new RunProperties();
+    runProperties.setPriority(workflowPriority);
+    workflowSummary.setRunProperties(runProperties);
+    when(tagPermitManager.acquire(any(), any(), any(), any()))
+        .thenReturn(new TagPermitManager.Status(false, "The step is still waiting for tag permit"));
+
+    createAndRunMaestroTask(3, Flow.Status.RUNNING, stepDef, runtimeSummary, workflowSummary);
+
+    verify(tagPermitManager).acquire(any(), eq("bar"), any(), eq(expected));
+    Assert.assertEquals(
+        StepInstance.Status.WAITING_FOR_PERMITS, runtimeSummary.getRuntimeState().getStatus());
   }
 
   @Test

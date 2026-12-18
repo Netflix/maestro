@@ -12,6 +12,7 @@
  */
 package com.netflix.maestro.engine.dto;
 
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.models.timeline.TimelineActionEvent;
 import java.util.UUID;
 
@@ -24,6 +25,8 @@ import java.util.UUID;
  * @param tags tags
  * @param limits tag permit limits
  * @param event timeline action event
+ * @param priority step priority, null means the step is not ranked by priority
+ * @param createTime step tag permit creation time in microseconds
  */
 public record StepTagPermit(
     UUID uuid,
@@ -31,4 +34,6 @@ public record StepTagPermit(
     int status,
     String[] tags,
     Integer[] limits,
-    TimelineActionEvent event) {}
+    TimelineActionEvent event,
+    Priority priority,
+    long createTime) {}

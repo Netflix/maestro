@@ -13,6 +13,7 @@
 package com.netflix.maestro.engine.concurrency;
 
 import com.netflix.maestro.exceptions.MaestroNotFoundException;
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.models.definition.Tag;
 import com.netflix.maestro.models.definition.User;
 import com.netflix.maestro.models.tagpermits.TagPermit;
@@ -26,7 +27,8 @@ public interface TagPermitManager {
   TagPermitManager NOOP_TAG_PERMIT_MANAGER =
       new TagPermitManager() {
         @Override
-        public Status acquire(List<Tag> tagsList, String uuid, TimelineEvent event) {
+        public Status acquire(
+            List<Tag> tagsList, String uuid, TimelineEvent event, Priority priority) {
           return new Status(
               true,
               "Using NoOp tag permit manager, tag permit feature is disabled and skip the tag permit acquisition");
@@ -57,9 +59,10 @@ public interface TagPermitManager {
    * @param tagsList list of tags to acquire permits for.
    * @param uuid step uuid.
    * @param event timeline event carrying additional info.
+   * @param priority step priority, null means the step is not ranked by priority.
    * @return status of acquisition.
    */
-  Status acquire(List<Tag> tagsList, String uuid, TimelineEvent event);
+  Status acquire(List<Tag> tagsList, String uuid, TimelineEvent event, Priority priority);
 
   /**
    * Releases the tag permits held by a step.

@@ -1,0 +1,9 @@
+{
+  "create_time": 12345,
+  "owner": "demo",
+  "step_concurrency": 20,
+  "priority": {
+    "namespace": "demo-namespace",
+    "weight": 5
+  }
+}

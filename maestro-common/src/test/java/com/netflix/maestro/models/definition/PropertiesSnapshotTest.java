@@ -37,6 +37,9 @@ public class PropertiesSnapshotTest extends MaestroBaseTest {
     assertEquals(ps.getAccessControl(), extracted.getAccessControl());
     assertEquals(ps.getRunStrategy(), extracted.getRunStrategy());
     assertEquals(ps.getStepConcurrency(), extracted.getStepConcurrency());
+    assertEquals("demo-namespace", ps.getPriority().getNamespace());
+    assertEquals(5, ps.getPriority().getWeight());
+    assertEquals(ps.getPriority(), extracted.getPriority());
     assertEquals(ps.getAlerting(), extracted.getAlerting());
     assertEquals(ps.getAlertingDisabled(), extracted.getAlertingDisabled());
     assertEquals(ps.getSignalTriggerDisabled(), extracted.getSignalTriggerDisabled());
