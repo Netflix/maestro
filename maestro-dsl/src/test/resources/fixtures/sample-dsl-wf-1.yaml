@@ -5,6 +5,11 @@ workflow:
   owner: tester
   run_strategy: parallel
   workflow_concurrency: 5
+  priority:
+    permit_ordering:
+      workflow: {queue: demo-queue, weight: 5}
+      steps:
+        extract_data: {queue: demo-queue, weight: 7}
   tags:
     - example
   timeout: 2h

@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 import com.netflix.maestro.engine.MaestroEngineBaseTest;
 import com.netflix.maestro.engine.dao.MaestroTagPermitDao;
 import com.netflix.maestro.engine.tasks.MaestroTagPermitTask;
+import com.netflix.maestro.models.definition.QueueWeight;
 import com.netflix.maestro.models.definition.Tag;
 import com.netflix.maestro.models.definition.User;
 import com.netflix.maestro.models.tagpermits.TagPermit;
@@ -65,15 +66,31 @@ public class MaestroTagPermitManagerTest extends MaestroEngineBaseTest {
     var event = TimelineLogEvent.info("test event");
 
     when(tagPermitDao.getStepTagPermitStatus(uuid)).thenReturn(-1); // NOT_FOUND
-    when(tagPermitDao.insertStepTagPermit(tags, uuid, event)).thenReturn(true);
+    when(tagPermitDao.insertStepTagPermit(tags, uuid, event, null)).thenReturn(true);
 
-    TagPermitManager.Status status = tagPermitManager.acquire(tags, stepUuid, event);
+    TagPermitManager.Status status = tagPermitManager.acquire(tags, stepUuid, event, null);
 
     assertFalse(status.success());
     assertEquals("The step is still waiting for tag permit", status.message());
 
     verify(tagPermitDao, times(1)).getStepTagPermitStatus(uuid);
-    verify(tagPermitDao, times(1)).insertStepTagPermit(tags, uuid, event);
+    verify(tagPermitDao, times(1)).insertStepTagPermit(tags, uuid, event, null);
+    verify(queueSystem, times(1)).notify(any(MessageDto.class));
+  }
+
+  @Test
+  public void testAcquireFirstTimeInsertWithPriority() {
+    List<Tag> tags = List.of(createTag("tag1", 5));
+    var event = TimelineLogEvent.info("test event");
+    QueueWeight priority = new QueueWeight("test-queue", 3);
+
+    when(tagPermitDao.getStepTagPermitStatus(uuid)).thenReturn(-1); // NOT_FOUND
+    when(tagPermitDao.insertStepTagPermit(tags, uuid, event, priority)).thenReturn(true);
+
+    TagPermitManager.Status status = tagPermitManager.acquire(tags, stepUuid, event, priority);
+
+    assertFalse(status.success());
+    verify(tagPermitDao, times(1)).insertStepTagPermit(tags, uuid, event, priority);
     verify(queueSystem, times(1)).notify(any(MessageDto.class));
   }
 
@@ -85,7 +102,7 @@ public class MaestroTagPermitManagerTest extends MaestroEngineBaseTest {
     when(tagPermitDao.getStepTagPermitStatus(uuid))
         .thenReturn(MaestroTagPermitTask.ACQUIRED_STATUS_CODE);
 
-    TagPermitManager.Status status = tagPermitManager.acquire(tags, stepUuid, event);
+    TagPermitManager.Status status = tagPermitManager.acquire(tags, stepUuid, event, null);
 
     assertTrue(status.success());
     assertEquals("Tag permit acquired", status.message());
@@ -96,13 +113,13 @@ public class MaestroTagPermitManagerTest extends MaestroEngineBaseTest {
 
   @Test
   public void testAcquireWithEmptyTagsList() {
-    TagPermitManager.Status status = tagPermitManager.acquire(null, "test-uuid", null);
+    TagPermitManager.Status status = tagPermitManager.acquire(null, "test-uuid", null, null);
 
     assertTrue(status.success());
     assertEquals(
         "No tags associated with the step, skip the tag permit acquisition", status.message());
 
-    status = tagPermitManager.acquire(Collections.emptyList(), "test-uuid", null);
+    status = tagPermitManager.acquire(Collections.emptyList(), "test-uuid", null, null);
 
     assertTrue(status.success());
     assertEquals(

@@ -51,6 +51,9 @@ import com.netflix.maestro.models.Actions;
 import com.netflix.maestro.models.Constants;
 import com.netflix.maestro.models.artifact.Artifact;
 import com.netflix.maestro.models.definition.FailureMode;
+import com.netflix.maestro.models.definition.PermitOrdering;
+import com.netflix.maestro.models.definition.Priority;
+import com.netflix.maestro.models.definition.QueueWeight;
 import com.netflix.maestro.models.definition.RetryPolicy;
 import com.netflix.maestro.models.definition.Step;
 import com.netflix.maestro.models.definition.Tag;
@@ -1212,6 +1215,18 @@ public final class MaestroTask implements FlowTask {
     try {
       List<Tag> allTags = workflowSummary.deriveRuntimeTagPermits(runtimeSummary);
       allTags.addAll(runtimeSummary.getTags().getTags());
+      // the queue and weight of the step in the permit ordering replace the workflow ones if set
+      Priority priority = workflowSummary.getRunProperties().getPriority();
+      PermitOrdering ordering = priority == null ? null : priority.getPermitOrdering();
+      QueueWeight queueWeight = null;
+      if (ordering != null) {
+        if (ordering.getSteps() != null) {
+          queueWeight = ordering.getSteps().get(runtimeSummary.getStepId());
+        }
+        if (queueWeight == null) {
+          queueWeight = ordering.getWorkflow();
+        }
+      }
 
       TagPermitManager.Status tagPermitStatus =
           tagPermitAcquirer.acquire(
@@ -1225,7 +1240,8 @@ public final class MaestroTask implements FlowTask {
                   .info(flow.getGroupId()) // use info field to store flow group id
                   .message(flow.getReference())
                   .author(User.create(runtimeSummary.getStepId()))
-                  .build());
+                  .build(),
+              queueWeight);
       runtimeSummary.addTimeline(TimelineLogEvent.info(tagPermitStatus.message()));
       return tagPermitStatus.success();
     } catch (RuntimeException e) { // Currently, assume all runtime exception is retryable

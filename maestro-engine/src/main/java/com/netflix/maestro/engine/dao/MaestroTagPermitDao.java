@@ -18,7 +18,9 @@ import com.netflix.maestro.database.AbstractDatabaseDao;
 import com.netflix.maestro.database.DatabaseConfiguration;
 import com.netflix.maestro.engine.dto.StepTagPermit;
 import com.netflix.maestro.engine.dto.StepUuidSeq;
+import com.netflix.maestro.engine.dto.TagPermitSwap;
 import com.netflix.maestro.metrics.MaestroMetrics;
+import com.netflix.maestro.models.definition.QueueWeight;
 import com.netflix.maestro.models.definition.Tag;
 import com.netflix.maestro.models.definition.User;
 import com.netflix.maestro.models.tagpermits.TagPermit;
@@ -62,12 +64,15 @@ public class MaestroTagPermitDao extends AbstractDatabaseDao {
   private static final String GET_STEP_TAG_PERMIT_QUERY =
       "SELECT status from maestro_step_tag_permit WHERE uuid=?";
   private static final String ADD_STEP_TAG_PERMIT_QUERY =
-      "INSERT INTO maestro_step_tag_permit (uuid,tags,limits,timeline) VALUES (?::uuid,?,?,ARRAY[?]) ON CONFLICT DO NOTHING";
+      "INSERT INTO maestro_step_tag_permit (uuid,tags,limits,timeline,priority) "
+          + "VALUES (?::uuid,?,?,ARRAY[?],?) ON CONFLICT DO NOTHING";
   private static final String RELEASE_STEP_TAG_PERMIT_QUERY =
       "UPDATE maestro_step_tag_permit SET status=1 WHERE uuid=?";
 
+  private static final String STEP_TAG_PERMIT_FIELDS =
+      "uuid,seq_num,status,tags,limits,timeline[1],priority,(EXTRACT(EPOCH FROM create_ts)*1000000)::INT8";
   private static final String GET_STEP_TAG_PERMITS_PREFIX =
-      "SELECT uuid,seq_num,status,tags,limits,timeline[1] FROM maestro_step_tag_permit WHERE status>=6 ";
+      "SELECT " + STEP_TAG_PERMIT_FIELDS + " FROM maestro_step_tag_permit WHERE status>=6 ";
   private static final String GET_FIRST_STEP_TAG_PERMITS_QUERY =
       GET_STEP_TAG_PERMITS_PREFIX + "ORDER BY uuid ASC LIMIT ?";
   private static final String GET_STEP_TAG_PERMITS_QUERY =
@@ -80,9 +85,26 @@ public class MaestroTagPermitDao extends AbstractDatabaseDao {
       "UPDATE maestro_step_tag_permit SET (status,seq_num)=(6,ranked.sn) FROM "
           + "(SELECT uuid,ROW_NUMBER() OVER (ORDER BY create_ts ASC)+? as sn FROM maestro_step_tag_permit "
           + " WHERE status=0 order by create_ts ASC LIMIT ?) ranked WHERE maestro_step_tag_permit.uuid = ranked.uuid "
-          + "RETURNING maestro_step_tag_permit.uuid,seq_num,status,tags,limits,timeline[1]";
+          + "RETURNING maestro_step_tag_permit."
+          + STEP_TAG_PERMIT_FIELDS;
   private static final String MARK_STEP_TAG_PERMITS_ACQUIRED_QUERY =
       "UPDATE maestro_step_tag_permit SET (status,acquire_ts)=(7,NOW()) WHERE uuid=? AND status=6";
+  private static final String LOCK_STEP_TAG_PERMITS =
+      "WITH locked AS (SELECT uuid,status,seq_num,uuid=? AS candidate FROM maestro_step_tag_permit "
+          + "WHERE uuid IN (?,?) FOR UPDATE) ";
+  // Return the locked rows with their pre-update values. An absent step has no row.
+  private static final String SWAP_FIELDS = "SELECT candidate,status,seq_num,";
+  private static final String GET_SWAP_QUERY =
+      LOCK_STEP_TAG_PERMITS + SWAP_FIELDS + "0 FROM locked";
+  private static final String MARK_STEP_TAG_PERMITS_ACQUIRED_AND_SWAPPED_QUERY =
+      LOCK_STEP_TAG_PERMITS
+          + ", updated AS (UPDATE maestro_step_tag_permit AS p SET "
+          + "status=CASE WHEN l.candidate THEN 7 ELSE p.status END,"
+          + "acquire_ts=CASE WHEN l.candidate THEN NOW() ELSE p.acquire_ts END,"
+          + "seq_num=CASE WHEN l.candidate THEN ? ELSE ? END FROM locked l "
+          + "WHERE p.uuid=l.uuid AND (SELECT COUNT(*) FROM locked WHERE status=6)=2 RETURNING p.uuid) "
+          + SWAP_FIELDS
+          + "(SELECT COUNT(*) FROM updated) FROM locked";
 
   private record TagPermitRecord(int maxAllowed, String[] events, String extraInfoJson) {}
 
@@ -226,11 +248,14 @@ public class MaestroTagPermitDao extends AbstractDatabaseDao {
    * Insert a tag permit status record with the given uuid, with initial status of 0 (unknown).
    *
    * @param uuid step uuid
+   * @param priority step priority, null means the step is not ranked by priority
    */
-  public boolean insertStepTagPermit(List<Tag> tagsList, UUID uuid, TimelineEvent event) {
+  public boolean insertStepTagPermit(
+      List<Tag> tagsList, UUID uuid, TimelineEvent event, QueueWeight priority) {
     String[] tags = tagsList.stream().map(Tag::getName).toArray(String[]::new);
     Integer[] limits = tagsList.stream().map(Tag::getPermit).toArray(Integer[]::new);
     String payload = toJson(event);
+    String priorityJson = priority == null ? null : toJson(priority);
     return withMetricLogError(
         () ->
             withRetryableTransaction(
@@ -241,6 +266,7 @@ public class MaestroTagPermitDao extends AbstractDatabaseDao {
                     stmt.setArray(++idx, conn.createArrayOf(ARRAY_TYPE_NAME, tags));
                     stmt.setArray(++idx, conn.createArrayOf("INT4", limits));
                     stmt.setString(++idx, payload);
+                    stmt.setString(++idx, priorityJson);
                     return stmt.executeUpdate() == SUCCESS_WRITE_SIZE;
                   }
                 }),
@@ -432,6 +458,10 @@ public class MaestroTagPermitDao extends AbstractDatabaseDao {
       Array tagArray = rs.getArray(++idx);
       Array limitArray = rs.getArray(++idx);
       TimelineActionEvent event = fromJson(rs.getString(++idx), TimelineActionEvent.class);
+      String priorityJson = rs.getString(++idx);
+      QueueWeight priority =
+          priorityJson == null ? null : fromJson(priorityJson, QueueWeight.class);
+      long createTime = rs.getLong(++idx);
       try {
         res.add(
             new StepTagPermit(
@@ -440,7 +470,9 @@ public class MaestroTagPermitDao extends AbstractDatabaseDao {
                 status,
                 (String[]) tagArray.getArray(),
                 (Integer[]) limitArray.getArray(),
-                event));
+                event,
+                priority,
+                createTime));
       } finally {
         tagArray.free();
         limitArray.free();
@@ -463,5 +495,77 @@ public class MaestroTagPermitDao extends AbstractDatabaseDao {
             "Failed marking step tag permit acquisition status for uuid: [{}]",
             uuid)
         == SUCCESS_WRITE_SIZE;
+  }
+
+  /**
+   * Mark step tag permit status to be acquired and swap its sequence number with another queued
+   * step in a single statement. Both steps have to be queued, otherwise none of them is updated.
+   *
+   * @param uuid uuid of the step to acquire
+   * @param seqNum sequence number of the step to acquire
+   * @param swappedUuid uuid of the queued step to swap the sequence number with
+   * @param swappedSeqNum sequence number of the queued step to swap with
+   * @return the locked state of both steps before the update and the number of rows updated
+   */
+  public TagPermitSwap markStepTagPermitAcquiredAndSwapped(
+      UUID uuid, long seqNum, UUID swappedUuid, long swappedSeqNum) {
+    return withMetricLogError(
+        () ->
+            withRetryableQuery(
+                MARK_STEP_TAG_PERMITS_ACQUIRED_AND_SWAPPED_QUERY,
+                stmt -> {
+                  int idx = bindSwapSteps(stmt, uuid, swappedUuid);
+                  stmt.setLong(++idx, swappedSeqNum);
+                  stmt.setLong(++idx, seqNum);
+                },
+                this::readSwap),
+        "markStepTagPermitAcquiredAndSwapped",
+        "Failed acquiring step [{}] and swapping with [{}]",
+        uuid,
+        swappedUuid);
+  }
+
+  /** Wait for any in-flight write to finish and read just the affected steps before retrying. */
+  public TagPermitSwap getTagPermitSwap(UUID uuid, UUID swappedUuid) {
+    return withMetricLogError(
+        () ->
+            withRetryableQuery(
+                GET_SWAP_QUERY, stmt -> bindSwapSteps(stmt, uuid, swappedUuid), this::readSwap),
+        "getTagPermitSwap",
+        "Failed reading tag permit state for [{}] and [{}]",
+        uuid,
+        swappedUuid);
+  }
+
+  private int bindSwapSteps(PreparedStatement stmt, UUID uuid, UUID swappedUuid)
+      throws SQLException {
+    int idx = 0;
+    stmt.setObject(++idx, uuid);
+    stmt.setObject(++idx, uuid);
+    stmt.setObject(++idx, swappedUuid);
+    return idx;
+  }
+
+  private TagPermitSwap readSwap(ResultSet rs) throws SQLException {
+    int candidateStatus = -1;
+    long candidateSeqNum = 0;
+    int holderStatus = -1;
+    long holderSeqNum = 0;
+    int updated = 0;
+    while (rs.next()) {
+      int idx = 0;
+      boolean candidate = rs.getBoolean(++idx);
+      int status = rs.getInt(++idx);
+      long seqNum = rs.getLong(++idx);
+      updated = rs.getInt(++idx);
+      if (candidate) {
+        candidateStatus = status;
+        candidateSeqNum = seqNum;
+      } else {
+        holderStatus = status;
+        holderSeqNum = seqNum;
+      }
+    }
+    return new TagPermitSwap(candidateStatus, candidateSeqNum, holderStatus, holderSeqNum, updated);
   }
 }

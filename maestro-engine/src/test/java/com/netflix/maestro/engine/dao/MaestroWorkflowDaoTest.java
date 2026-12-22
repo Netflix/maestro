@@ -40,9 +40,13 @@ import com.netflix.maestro.models.Constants;
 import com.netflix.maestro.models.Defaults;
 import com.netflix.maestro.models.api.WorkflowOverviewResponse;
 import com.netflix.maestro.models.definition.DefaultAlerting;
+import com.netflix.maestro.models.definition.DefaultPriority;
 import com.netflix.maestro.models.definition.Metadata;
+import com.netflix.maestro.models.definition.PermitOrdering;
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.models.definition.Properties;
 import com.netflix.maestro.models.definition.PropertiesSnapshot;
+import com.netflix.maestro.models.definition.QueueWeight;
 import com.netflix.maestro.models.definition.RunStrategy;
 import com.netflix.maestro.models.definition.Tag;
 import com.netflix.maestro.models.definition.TagList;
@@ -1322,21 +1326,24 @@ public class MaestroWorkflowDaoTest extends MaestroDaoBaseTest {
     WorkflowDefinition wfd = loadWorkflow(TEST_WORKFLOW_ID1);
     Properties newProps = new Properties();
     newProps.setAlerting(null);
-    PropertiesSnapshot ps = wfd.getPropertiesSnapshot();
+    PropertiesSnapshot ps =
+        wfd.getPropertiesSnapshot().toBuilder().priority(createPriority(5)).build();
 
     // properties will not get reset when it's update_properties path
     Properties resetNotAllowed = PROPERTIES_UPDATE.getNewProperties(newProps, ps);
     assertNotNull(resetNotAllowed.getAlerting());
     assertNotNull(resetNotAllowed.getRunStrategy());
     assertNotNull(resetNotAllowed.getStepConcurrency());
+    assertEquals(createPriority(5), resetNotAllowed.getPriority());
     assertNotNull(resetNotAllowed.getOwner());
 
-    // alerting, run strategy, step concurrency will get reset when it's add_workflow path
+    // alerting, run strategy, step concurrency, priority will get reset when it's add_workflow path
     Properties resetAllowed =
         new PropertiesUpdate(Type.ADD_WORKFLOW_DEFINITION).getNewProperties(newProps, ps);
     assertNull(resetAllowed.getAlerting());
     assertNull(resetAllowed.getRunStrategy());
     assertNull(resetAllowed.getStepConcurrency());
+    assertNull(resetAllowed.getPriority());
 
     // owner will not get reset when it's add_workflow path
     assertNotNull(resetAllowed.getOwner());
@@ -1349,5 +1356,49 @@ public class MaestroWorkflowDaoTest extends MaestroDaoBaseTest {
 
     assertNull(reset.getRunStrategy());
     assertNull(reset.getStepConcurrency());
+  }
+
+  private Priority createPriority(int weight) {
+    PermitOrdering ordering = new PermitOrdering();
+    ordering.setWorkflow(new QueueWeight("demo-queue", weight));
+    DefaultPriority priority = new DefaultPriority();
+    priority.setPermitOrdering(ordering);
+    return priority;
+  }
+
+  @Test
+  public void testPriorityInWorkflowProperties() throws Exception {
+    // a workflow definition pushed with a priority keeps it in the properties snapshot
+    WorkflowDefinition wfd = loadWorkflow(TEST_WORKFLOW_ID1);
+    Properties props = wfd.getPropertiesSnapshot().extractProperties();
+    props.setPriority(createPriority(5));
+    workflowDao.addWorkflowDefinition(wfd, props);
+    assertEquals(
+        createPriority(5),
+        workflowDao.getMaestroWorkflow(TEST_WORKFLOW_ID1).getPropertiesSnapshot().getPriority());
+
+    // a workflow definition pushed without a priority resets it
+    wfd.getMetadata().setCreateTime(wfd.getMetadata().getCreateTime() + 1);
+    props = wfd.getPropertiesSnapshot().extractProperties();
+    props.setPriority(null);
+    workflowDao.addWorkflowDefinition(wfd, props);
+    assertNull(
+        workflowDao.getMaestroWorkflow(TEST_WORKFLOW_ID1).getPropertiesSnapshot().getPriority());
+
+    // a properties update sets the priority
+    Properties change = new Properties();
+    change.setPriority(createPriority(3));
+    PropertiesSnapshot updated =
+        updateProperties(TEST_WORKFLOW_ID1, User.create("test"), change, PROPERTIES_UPDATE);
+    assertEquals(createPriority(3), updated.getPriority());
+
+    // a properties update without a priority keeps it
+    change = new Properties();
+    change.setDescription("another description");
+    updated = updateProperties(TEST_WORKFLOW_ID1, User.create("test"), change, PROPERTIES_UPDATE);
+    assertEquals(createPriority(3), updated.getPriority());
+    assertEquals(
+        createPriority(3),
+        workflowDao.getMaestroWorkflow(TEST_WORKFLOW_ID1).getPropertiesSnapshot().getPriority());
   }
 }

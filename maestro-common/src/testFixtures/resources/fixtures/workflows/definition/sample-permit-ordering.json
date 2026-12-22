@@ -1,0 +1,15 @@
+{
+  "workflow": {
+    "queue": "demo-queue",
+    "weight": 5
+  },
+  "steps": {
+    "job1": {
+      "queue": "demo-queue",
+      "weight": 7
+    },
+    "job2": {
+      "queue": "another-queue"
+    }
+  }
+}

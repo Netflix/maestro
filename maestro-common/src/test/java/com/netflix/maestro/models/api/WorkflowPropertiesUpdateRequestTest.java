@@ -15,6 +15,8 @@ package com.netflix.maestro.models.api;
 import static org.junit.Assert.assertEquals;
 
 import com.netflix.maestro.MaestroBaseTest;
+import com.netflix.maestro.models.definition.PermitOrdering;
+import com.netflix.maestro.models.definition.QueueWeight;
 import org.junit.Test;
 
 public class WorkflowPropertiesUpdateRequestTest extends MaestroBaseTest {
@@ -28,5 +30,17 @@ public class WorkflowPropertiesUpdateRequestTest extends MaestroBaseTest {
         request,
         MAPPER.readValue(
             MAPPER.writeValueAsString(request), WorkflowPropertiesUpdateRequest.class));
+  }
+
+  @Test
+  public void testPriority() throws Exception {
+    WorkflowPropertiesUpdateRequest request =
+        loadObject(
+            "fixtures/api/sample-workflow-properties-update-request.json",
+            WorkflowPropertiesUpdateRequest.class);
+    PermitOrdering ordering = request.getProperties().getPriority().getPermitOrdering();
+    assertEquals(new QueueWeight("demo-queue", 5), ordering.getWorkflow());
+    assertEquals(1, ordering.getSteps().size());
+    assertEquals(new QueueWeight("demo-queue", 7), ordering.getSteps().get("job1"));
   }
 }

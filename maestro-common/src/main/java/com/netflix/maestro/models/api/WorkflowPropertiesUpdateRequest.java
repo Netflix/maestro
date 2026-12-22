@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import com.netflix.maestro.exceptions.MaestroValidationException;
 import com.netflix.maestro.models.definition.AccessControl;
 import com.netflix.maestro.models.definition.Alerting;
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.models.definition.Properties;
 import com.netflix.maestro.models.definition.RunStrategy;
 import com.netflix.maestro.models.definition.User;
@@ -53,6 +54,7 @@ public class WorkflowPropertiesUpdateRequest {
       @JsonProperty("access_control") AccessControl accessControl,
       @JsonProperty("run_strategy") RunStrategy runStrategy,
       @JsonProperty("step_concurrency") Long stepConcurrency,
+      @JsonProperty("priority") Priority priority,
       @JsonProperty("alerting") Alerting alerting,
       @JsonProperty("alerting_disabled") Boolean alertingDisabled,
       @JsonProperty("signal_trigger_disabled") Boolean signalTriggerDisabled,
@@ -66,6 +68,7 @@ public class WorkflowPropertiesUpdateRequest {
     properties.setAccessControl(accessControl);
     properties.setRunStrategy(runStrategy);
     properties.setStepConcurrency(stepConcurrency);
+    properties.setPriority(priority);
     properties.setAlerting(alerting);
     properties.setAlertingDisabled(alertingDisabled);
     properties.setSignalTriggerDisabled(signalTriggerDisabled);

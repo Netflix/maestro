@@ -17,6 +17,7 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import com.netflix.maestro.models.definition.Alerting;
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.models.definition.PropertiesSnapshot;
 import com.netflix.maestro.models.definition.TagList;
 import com.netflix.maestro.models.definition.User;
@@ -28,7 +29,7 @@ import lombok.Data;
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonPropertyOrder(
-    value = {"create_time", "owner", "alerting", "step_concurrency", "tags"},
+    value = {"create_time", "owner", "alerting", "step_concurrency", "priority", "tags"},
     alphabetic = true)
 @Data
 public class RunProperties {
@@ -37,6 +38,7 @@ public class RunProperties {
   @NotNull @Valid private User owner; // only need owner name and trim extra info
   private Alerting alerting;
   private Long stepConcurrency;
+  private Priority priority;
 
   @Valid private TagList tags;
 
@@ -47,6 +49,7 @@ public class RunProperties {
     runProperties.setOwner(User.builder().name(snapshot.getOwner().getName()).build());
     runProperties.setAlerting(snapshot.getAlerting());
     runProperties.setStepConcurrency(snapshot.getStepConcurrency());
+    runProperties.setPriority(snapshot.getPriority());
     runProperties.setTags(snapshot.getTags());
     return runProperties;
   }

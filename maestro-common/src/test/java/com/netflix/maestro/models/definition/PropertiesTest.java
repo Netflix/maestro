@@ -37,4 +37,25 @@ public class PropertiesTest extends MaestroBaseTest {
     Properties to = Properties.merge(from, empty);
     assertEquals(from, to);
   }
+
+  @Test
+  public void testPriority() throws Exception {
+    Properties properties =
+        loadObject("fixtures/workflows/definition/sample-properties.json", Properties.class);
+    DefaultPriority loaded = (DefaultPriority) properties.getPriority();
+    assertEquals("DEFAULT", loaded.getType());
+    assertEquals(new QueueWeight("demo-queue", 5), loaded.getPermitOrdering().getWorkflow());
+    assertEquals(
+        new QueueWeight("demo-queue", 7), loaded.getPermitOrdering().getSteps().get("job1"));
+
+    PermitOrdering ordering = new PermitOrdering();
+    ordering.setWorkflow(new QueueWeight("another-queue", 0));
+    DefaultPriority priority = new DefaultPriority();
+    priority.setPermitOrdering(ordering);
+    Properties change = new Properties();
+    change.setPriority(priority);
+    assertEquals(priority, Properties.merge(change, properties).getPriority());
+    assertEquals(
+        properties.getPriority(), Properties.merge(new Properties(), properties).getPriority());
+  }
 }

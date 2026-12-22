@@ -111,6 +111,7 @@ public class WorkflowParser {
     }
 
     properties.setStepConcurrency(Defaults.DEFAULT_STEP_CONCURRENCY);
+    properties.setPriority(dslWorkflow.getPriority());
 
     return properties;
   }

@@ -175,6 +175,9 @@ public class PropertiesUpdate {
         if (newProperties.getStepConcurrency() == null) {
           currentProperties.setStepConcurrency(null);
         }
+        if (newProperties.getPriority() == null) {
+          currentProperties.setPriority(null);
+        }
         if (newProperties.getAlerting() == null) {
           currentProperties.setAlerting(null);
         }

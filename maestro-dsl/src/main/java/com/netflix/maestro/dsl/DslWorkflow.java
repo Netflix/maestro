@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import com.netflix.maestro.dsl.jobs.Job;
+import com.netflix.maestro.models.definition.Priority;
 import com.netflix.maestro.utils.Checks;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,6 +25,7 @@ public class DslWorkflow {
   private String owner;
   private String runStrategy;
   private Long workflowConcurrency;
+  private Priority priority;
   private List<String> tags;
   private String timeout;
   private String criticality;
@@ -41,6 +43,7 @@ public class DslWorkflow {
           "owner",
           "run_strategy",
           "workflow_concurrency",
+          "priority",
           "tags",
           "timeout",
           "jobs",

@@ -81,6 +81,12 @@ public final class Constants {
   /** Maximum limit for foreach concurrency. */
   public static final int FOREACH_CONCURRENCY_MAX_LIMIT = 500;
 
+  /** Minimum weight of a step in a permit ordering queue. */
+  public static final long QUEUE_WEIGHT_MIN_LIMIT = -10000L;
+
+  /** Maximum weight of a step in a permit ordering queue. */
+  public static final long QUEUE_WEIGHT_MAX_LIMIT = 10000L;
+
   /** Maestro while inline workflow prefix. */
   public static final String WHILE_INLINE_WORKFLOW_PREFIX =
       MAESTRO_PREFIX + StepType.WHILE.getType();

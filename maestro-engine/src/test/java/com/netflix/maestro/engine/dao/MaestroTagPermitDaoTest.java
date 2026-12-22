@@ -21,6 +21,8 @@ import static org.junit.Assert.assertTrue;
 
 import com.netflix.maestro.engine.dto.StepTagPermit;
 import com.netflix.maestro.engine.dto.StepUuidSeq;
+import com.netflix.maestro.engine.dto.TagPermitSwap;
+import com.netflix.maestro.models.definition.QueueWeight;
 import com.netflix.maestro.models.definition.Tag;
 import com.netflix.maestro.models.definition.User;
 import com.netflix.maestro.models.tagpermits.TagPermit;
@@ -154,7 +156,7 @@ public class MaestroTagPermitDaoTest extends MaestroDaoBaseTest {
     int initialStatus = tagPermitDao.getStepTagPermitStatus(uuid1);
     assertEquals(-1, initialStatus);
 
-    boolean insertResult = tagPermitDao.insertStepTagPermit(tags, uuid1, event);
+    boolean insertResult = tagPermitDao.insertStepTagPermit(tags, uuid1, event, null);
     assertTrue(insertResult);
 
     int statusAfterInsert = tagPermitDao.getStepTagPermitStatus(uuid1);
@@ -169,17 +171,17 @@ public class MaestroTagPermitDaoTest extends MaestroDaoBaseTest {
     List<Tag> tags = List.of(createTag(tag1, 5));
     var event = TimelineLogEvent.info("test event");
 
-    boolean firstInsert = tagPermitDao.insertStepTagPermit(tags, uuid1, event);
+    boolean firstInsert = tagPermitDao.insertStepTagPermit(tags, uuid1, event, null);
     assertTrue(firstInsert);
 
-    boolean secondInsert = tagPermitDao.insertStepTagPermit(tags, uuid1, event);
+    boolean secondInsert = tagPermitDao.insertStepTagPermit(tags, uuid1, event, null);
     assertFalse(secondInsert);
   }
 
   @Test
   public void testReleaseStepTagPermit() {
     assertFalse(tagPermitDao.releaseStepTagPermit(uuid1));
-    tagPermitDao.insertStepTagPermit(List.of(), uuid1, null);
+    tagPermitDao.insertStepTagPermit(List.of(), uuid1, null, null);
     assertTrue(tagPermitDao.releaseStepTagPermit(uuid1));
   }
 
@@ -231,7 +233,7 @@ public class MaestroTagPermitDaoTest extends MaestroDaoBaseTest {
     List<Tag> tags = List.of(createTag(tag1, 5));
 
     // Insert and mark as synced
-    tagPermitDao.insertStepTagPermit(tags, uuid1, null);
+    tagPermitDao.insertStepTagPermit(tags, uuid1, null, null);
     tagPermitDao.markAndLoadStepTagPermits(10, 1);
 
     // Load step tag permits
@@ -249,7 +251,7 @@ public class MaestroTagPermitDaoTest extends MaestroDaoBaseTest {
     List<Tag> tags = List.of(createTag(tag1, 5));
 
     // Insert step tag permit and release it
-    tagPermitDao.insertStepTagPermit(tags, uuid1, null);
+    tagPermitDao.insertStepTagPermit(tags, uuid1, null, null);
     tagPermitDao.releaseStepTagPermit(uuid1);
 
     // Remove released step tag permits
@@ -265,8 +267,8 @@ public class MaestroTagPermitDaoTest extends MaestroDaoBaseTest {
     List<Tag> tags = List.of(createTag(tag1, 5));
 
     // Insert step tag permits
-    tagPermitDao.insertStepTagPermit(tags, uuid1, null);
-    tagPermitDao.insertStepTagPermit(tags, uuid2, null);
+    tagPermitDao.insertStepTagPermit(tags, uuid1, null, null);
+    tagPermitDao.insertStepTagPermit(tags, uuid2, null, null);
 
     // Mark and load step tag permits
     List<StepTagPermit> permits = tagPermitDao.markAndLoadStepTagPermits(0, 10);
@@ -289,7 +291,7 @@ public class MaestroTagPermitDaoTest extends MaestroDaoBaseTest {
   public void testMarkStepTagPermitAcquired() {
     List<Tag> tags = List.of(createTag(tag1, 5));
     tagPermitDao.insertStepTagPermit(
-        tags, uuid1, TimelineActionEvent.builder().author(User.create("tester")).build());
+        tags, uuid1, TimelineActionEvent.builder().author(User.create("tester")).build(), null);
 
     assertFalse(tagPermitDao.markStepTagPermitAcquired(uuid1));
     var res = tagPermitDao.markAndLoadStepTagPermits(10, 10);
@@ -307,5 +309,116 @@ public class MaestroTagPermitDaoTest extends MaestroDaoBaseTest {
     tagPermitDao.releaseStepTagPermit(uuid1);
     var removedUuids = tagPermitDao.removeReleasedStepTagPermits(10);
     assertEquals(List.of(new StepUuidSeq(uuid1, 11)), removedUuids);
+  }
+
+  @Test
+  public void testStepTagPermitsWithPriority() {
+    List<Tag> tags = List.of(createTag(tag1, 5));
+    QueueWeight priority = createPriority(3);
+    tagPermitDao.insertStepTagPermit(tags, uuid1, null, priority);
+    tagPermitDao.insertStepTagPermit(tags, uuid2, null, null);
+
+    List<StepTagPermit> marked = tagPermitDao.markAndLoadStepTagPermits(0, 10);
+    assertEquals(2, marked.size());
+    var marked1 = marked.stream().filter(p -> uuid1.equals(p.uuid())).findAny().orElseThrow();
+    var marked2 = marked.stream().filter(p -> uuid2.equals(p.uuid())).findAny().orElseThrow();
+    assertEquals(priority, marked1.priority());
+    assertNull(marked2.priority());
+    assertTrue(marked1.createTime() > 0);
+    assertTrue(marked1.createTime() < marked2.createTime());
+
+    List<StepTagPermit> loaded = tagPermitDao.loadStepTagPermits(null, 10);
+    assertEquals(2, loaded.size());
+    var loaded1 = loaded.stream().filter(p -> uuid1.equals(p.uuid())).findAny().orElseThrow();
+    var loaded2 = loaded.stream().filter(p -> uuid2.equals(p.uuid())).findAny().orElseThrow();
+    assertEquals(priority, loaded1.priority());
+    assertNull(loaded2.priority());
+    assertEquals(marked1.createTime(), loaded1.createTime());
+    assertEquals(marked2.createTime(), loaded2.createTime());
+  }
+
+  @Test
+  public void testMarkStepTagPermitAcquiredAndSwapped() {
+    List<Tag> tags = List.of(createTag(tag1, 5));
+    tagPermitDao.insertStepTagPermit(tags, uuid1, null, createPriority(0));
+    tagPermitDao.insertStepTagPermit(tags, uuid2, null, createPriority(3));
+
+    // not queued yet, so nothing is acquired or swapped
+    assertEquals(
+        new TagPermitSwap(0, 0, 0, 0, 0),
+        tagPermitDao.markStepTagPermitAcquiredAndSwapped(uuid2, 2, uuid1, 1));
+    assertEquals(0, tagPermitDao.getStepTagPermitStatus(uuid2));
+
+    tagPermitDao.markAndLoadStepTagPermits(0, 10);
+    assertEquals(
+        new TagPermitSwap(6, 2, 6, 1, 2),
+        tagPermitDao.markStepTagPermitAcquiredAndSwapped(uuid2, 2, uuid1, 1));
+
+    List<StepTagPermit> loaded = tagPermitDao.loadStepTagPermits(null, 10);
+    var loaded1 = loaded.stream().filter(p -> uuid1.equals(p.uuid())).findAny().orElseThrow();
+    var loaded2 = loaded.stream().filter(p -> uuid2.equals(p.uuid())).findAny().orElseThrow();
+    assertEquals(6, loaded1.status());
+    assertEquals(2, loaded1.seqNum());
+    assertEquals(7, loaded2.status());
+    assertEquals(1, loaded2.seqNum());
+
+    // already acquired, so nothing is acquired or swapped again
+    assertEquals(
+        new TagPermitSwap(7, 1, 6, 2, 0),
+        tagPermitDao.markStepTagPermitAcquiredAndSwapped(uuid2, 1, uuid1, 2));
+    loaded = tagPermitDao.loadStepTagPermits(null, 10);
+    loaded1 = loaded.stream().filter(p -> uuid1.equals(p.uuid())).findAny().orElseThrow();
+    assertEquals(2, loaded1.seqNum());
+  }
+
+  @Test
+  public void testMarkStepTagPermitAcquiredAndSwappedWithMissingStep() {
+    List<Tag> tags = List.of(createTag(tag1, 5));
+    tagPermitDao.insertStepTagPermit(tags, uuid2, null, createPriority(3));
+    tagPermitDao.markAndLoadStepTagPermits(0, 10);
+
+    // the step to swap with does not exist, so the queued step is neither acquired nor moved
+    assertEquals(
+        new TagPermitSwap(6, 1, -1, 0, 0),
+        tagPermitDao.markStepTagPermitAcquiredAndSwapped(uuid2, 1, uuid1, 5));
+    assertEquals(6, tagPermitDao.getStepTagPermitStatus(uuid2));
+    assertEquals(1, tagPermitDao.loadStepTagPermits(null, 10).getFirst().seqNum());
+
+    // the step to acquire does not exist, so the queued step is not moved
+    assertEquals(
+        new TagPermitSwap(-1, 0, 6, 1, 0),
+        tagPermitDao.markStepTagPermitAcquiredAndSwapped(uuid1, 5, uuid2, 1));
+    assertEquals(6, tagPermitDao.getStepTagPermitStatus(uuid2));
+    assertEquals(1, tagPermitDao.loadStepTagPermits(null, 10).getFirst().seqNum());
+  }
+
+  @Test
+  public void testMarkStepTagPermitAcquiredAndSwappedWithReleasedStep() {
+    List<Tag> tags = List.of(createTag(tag1, 5));
+    tagPermitDao.insertStepTagPermit(tags, uuid1, null, createPriority(0));
+    tagPermitDao.insertStepTagPermit(tags, uuid2, null, createPriority(3));
+    tagPermitDao.markAndLoadStepTagPermits(0, 10);
+    tagPermitDao.releaseStepTagPermit(uuid1);
+
+    // the step to swap with is released, so the queued step is neither acquired nor moved
+    assertEquals(
+        new TagPermitSwap(6, 2, 1, 1, 0),
+        tagPermitDao.markStepTagPermitAcquiredAndSwapped(uuid2, 2, uuid1, 1));
+    assertEquals(6, tagPermitDao.getStepTagPermitStatus(uuid2));
+    assertEquals(2, tagPermitDao.loadStepTagPermits(null, 10).getFirst().seqNum());
+
+    // the step to acquire is released, so the queued step is not moved
+    assertEquals(
+        new TagPermitSwap(1, 1, 6, 2, 0),
+        tagPermitDao.markStepTagPermitAcquiredAndSwapped(uuid1, 1, uuid2, 2));
+    assertEquals(6, tagPermitDao.getStepTagPermitStatus(uuid2));
+    assertEquals(2, tagPermitDao.loadStepTagPermits(null, 10).getFirst().seqNum());
+
+    // the released step keeps its seq num
+    assertEquals(List.of(new StepUuidSeq(uuid1, 1)), tagPermitDao.removeReleasedStepTagPermits(10));
+  }
+
+  private QueueWeight createPriority(int weight) {
+    return new QueueWeight("test-queue", weight);
   }
 }
