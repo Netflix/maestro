@@ -37,9 +37,12 @@ import com.netflix.maestro.models.api.PaginationResult;
 import com.netflix.maestro.models.api.WorkflowCreateRequest;
 import com.netflix.maestro.models.api.WorkflowOverviewResponse;
 import com.netflix.maestro.models.api.WorkflowPropertiesUpdateRequest;
+import com.netflix.maestro.models.definition.DefaultPriority;
 import com.netflix.maestro.models.definition.Metadata;
+import com.netflix.maestro.models.definition.PermitOrdering;
 import com.netflix.maestro.models.definition.Properties;
 import com.netflix.maestro.models.definition.PropertiesSnapshot;
+import com.netflix.maestro.models.definition.QueueWeight;
 import com.netflix.maestro.models.definition.Tag;
 import com.netflix.maestro.models.definition.TagList;
 import com.netflix.maestro.models.definition.User;
@@ -53,6 +56,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 
@@ -192,6 +196,43 @@ public class WorkflowControllerTest extends MaestroBaseTest {
     verify(mockWorkflowDao, times(1))
         .updateWorkflowProperties(
             anyString(), any(User.class), any(Properties.class), any(PropertiesUpdate.class));
+  }
+
+  @Test
+  public void testAddWorkflowWithPriority() throws Exception {
+    WorkflowCreateRequest request =
+        loadObject("fixtures/api/sample-workflow-create-request.json", WorkflowCreateRequest.class);
+    PermitOrdering ordering = new PermitOrdering();
+    ordering.setWorkflow(new QueueWeight("demo-queue", 5));
+    DefaultPriority priority = new DefaultPriority();
+    priority.setPermitOrdering(ordering);
+    request.getProperties().setPriority(priority);
+    when(mockWorkflowDao.addWorkflowDefinition(any(), any()))
+        .thenReturn(mock(WorkflowDefinition.class));
+
+    workflowController.addWorkflow(request);
+
+    ArgumentCaptor<Properties> captor = ArgumentCaptor.forClass(Properties.class);
+    verify(mockWorkflowDao, times(1)).addWorkflowDefinition(any(), captor.capture());
+    assertEquals(priority, captor.getValue().getPriority());
+  }
+
+  @Test
+  public void testUpdatePropertiesWithPriority() throws Exception {
+    WorkflowPropertiesUpdateRequest request =
+        loadObject(
+            "fixtures/api/sample-workflow-properties-update-request.json",
+            WorkflowPropertiesUpdateRequest.class);
+
+    workflowController.updateProperties("test-workflow-id", request);
+
+    ArgumentCaptor<Properties> captor = ArgumentCaptor.forClass(Properties.class);
+    verify(mockWorkflowDao, times(1))
+        .updateWorkflowProperties(
+            anyString(), any(User.class), captor.capture(), any(PropertiesUpdate.class));
+    PermitOrdering ordering = captor.getValue().getPriority().getPermitOrdering();
+    assertEquals(new QueueWeight("demo-queue", 5), ordering.getWorkflow());
+    assertEquals(new QueueWeight("demo-queue", 7), ordering.getSteps().get("job1"));
   }
 
   @Test

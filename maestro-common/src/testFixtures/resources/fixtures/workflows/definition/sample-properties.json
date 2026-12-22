@@ -5,6 +5,20 @@
     "workflow_concurrency": 20
   },
   "step_concurrency": 20,
+  "priority": {
+    "permit_ordering": {
+      "workflow": {
+        "queue": "demo-queue",
+        "weight": 5
+      },
+      "steps": {
+        "job1": {
+          "queue": "demo-queue",
+          "weight": 7
+        }
+      }
+    }
+  },
   "alerting": {
     "tct": {
       "completed_by_hour": 1,

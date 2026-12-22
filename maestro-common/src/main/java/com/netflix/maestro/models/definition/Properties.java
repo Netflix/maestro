@@ -42,6 +42,7 @@ import lombok.Data;
       "access_control",
       "run_strategy",
       "step_concurrency",
+      "priority",
       "alerting",
       "alerting_disabled",
       "signal_trigger_disabled",
@@ -56,6 +57,7 @@ public class Properties {
   @Valid private AccessControl accessControl;
   @Valid private RunStrategy runStrategy;
   private Long stepConcurrency;
+  @Valid private Priority priority;
   @Valid private Alerting alerting;
   private Boolean alertingDisabled;
   private Boolean signalTriggerDisabled;
@@ -81,6 +83,7 @@ public class Properties {
         change.runStrategy != null ? change.runStrategy : current.runStrategy);
     newSnapshot.setStepConcurrency(
         change.stepConcurrency != null ? change.stepConcurrency : current.stepConcurrency);
+    newSnapshot.setPriority(change.priority != null ? change.priority : current.priority);
     newSnapshot.setAlerting(change.alerting != null ? change.alerting : current.alerting);
     newSnapshot.setAlertingDisabled(
         change.alertingDisabled != null ? change.alertingDisabled : current.alertingDisabled);

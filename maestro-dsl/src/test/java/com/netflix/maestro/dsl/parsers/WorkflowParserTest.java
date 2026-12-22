@@ -13,6 +13,7 @@ import com.netflix.maestro.models.Defaults;
 import com.netflix.maestro.models.api.WorkflowCreateRequest;
 import com.netflix.maestro.models.definition.Criticality;
 import com.netflix.maestro.models.definition.ForeachStep;
+import com.netflix.maestro.models.definition.QueueWeight;
 import com.netflix.maestro.models.definition.RunStrategy;
 import com.netflix.maestro.models.definition.StepType;
 import com.netflix.maestro.models.definition.SubworkflowStep;
@@ -53,6 +54,10 @@ public class WorkflowParserTest extends BaseTest {
     var properties = request.getProperties();
     assertEquals(RunStrategy.Rule.PARALLEL, properties.getRunStrategy().getRule());
     assertEquals(5L, properties.getRunStrategy().getWorkflowConcurrency());
+    var ordering = properties.getPriority().getPermitOrdering();
+    assertEquals(new QueueWeight("demo-queue", 5), ordering.getWorkflow());
+    assertEquals(1, ordering.getSteps().size());
+    assertEquals(new QueueWeight("demo-queue", 7), ordering.getSteps().get("extract_data"));
 
     var workflow = request.getWorkflow();
     assertEquals("sample-dsl-wf-1", workflow.getId());
